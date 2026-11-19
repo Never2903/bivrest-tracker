@@ -1,0 +1,90 @@
+import React from 'react';
+import {
+  Activity,
+  Award,
+  BarChart3,
+  BookOpen,
+  Brain,
+  Briefcase,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Code2,
+  Compass,
+  Cpu,
+  Dumbbell,
+  Flame,
+  GraduationCap,
+  Heart,
+  Languages,
+  Layers,
+  LayoutDashboard,
+  Lightbulb,
+  LineChart,
+  Megaphone,
+  MessageSquare,
+  Moon,
+  Music2,
+  PenLine,
+  PhoneCall,
+  Rocket,
+  Shield,
+  Sparkles,
+  Sun,
+  Target,
+  Timer,
+  TrendingUp,
+  Trophy,
+  Zap,
+  type LucideProps,
+} from 'lucide-react';
+
+export const ICON_REGISTRY: Record<string, React.ComponentType<LucideProps>> = {
+  Activity,
+  Award,
+  BarChart3,
+  BookOpen,
+  Brain,
+  Briefcase,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Code2,
+  Compass,
+  Cpu,
+  Dumbbell,
+  Flame,
+  GraduationCap,
+  Heart,
+  Languages,
+  Layers,
+  LayoutDashboard,
+  Lightbulb,
+  LineChart,
+  Megaphone,
+  MessageSquare,
+  Moon,
+  Music2,
+  PenLine,
+  PhoneCall,
+  Rocket,
+  Shield,
+  Sparkles,
+  Sun,
+  Target,
+  Timer,
+  TrendingUp,
+  Trophy,
+  Zap,
+};
+
+export const AVAILABLE_ICON_NAMES = Object.keys(ICON_REGISTRY);
+
+interface DynamicIconProps extends LucideProps {
+  name?: string;
+}
+
+export const DynamicIcon: React.FC<DynamicIconProps> = ({ name, ...props }) => {
+  const IconComponent = name && Object.prototype.hasOwnProperty.call(ICON_REGISTRY, name) ? ICON_REGISTRY[name] : Sparkles;
+  return <IconComponent {...props} />;
+};

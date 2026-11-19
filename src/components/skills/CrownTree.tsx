@@ -1,0 +1,275 @@
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Grid2X2, Leaf, Pencil, Plus, Sparkles } from 'lucide-react';
+import {
+  buildCrownWorlds, countCrownLeaves, CROWN_BRANCHES_PER_PAGE, CROWN_SKILLS_PER_PAGE, CROWN_XP, crownPrerequisite, findCrownNode, findCrownSkill, getCrownSkillSphere, skillCountLabel,
+  type CrownBranch, type CrownLeaf, type CrownWorld, type WorldId,
+} from '../../data/crownTree';
+import { summarizeSkill } from '../../data/assistant';
+import { createSkillRecord, useApexStore } from '../../store/useApexStore';
+import type { Skill, SkillDraft, SkillTarget } from '../../types/apex';
+import { useToday } from '../../utils/useToday';
+import { CreateTaskModal } from '../timeline/CreateTaskModal';
+import { SkillMatrix } from './SkillMatrix';
+import { SkillDetailModal } from './SkillDetailModal';
+import { CrownOverview, CrownWorldMap } from './CrownMaps';
+import { CrownInsightCard, CrownSkillDetail } from './CrownDetail';
+import { CrownWorldEditor } from './CrownWorldEditor';
+import { SkillEditor } from './SkillEditor';
+import { crownTone, Star } from './CrownVisuals';
+
+export function CrownTree() {
+  const host = useRef<HTMLElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const [narrow, setNarrow] = useState(() => window.innerWidth < 850);
+  const [worldId, setWorldId] = useState<WorldId | null>(null);
+  const [branchId, setBranchId] = useState<string | null>(null);
+  const [branchOnEntrance, setBranchOnEntrance] = useState(true);
+  const [leafId, setLeafId] = useState<string | null>(null);
+  const [branchPage, setBranchPage] = useState(0);
+  const [leafPage, setLeafPage] = useState(0);
+  const [isDetail, setDetail] = useState(false);
+  const [library, setLibrary] = useState(false);
+  const [dialog, setDialog] = useState<'plan' | 'stats' | null>(null);
+  const [editor, setEditor] = useState<{ target?: SkillTarget; branchId?: string } | null>(null);
+  const [worldEditor, setWorldEditor] = useState(false);
+  const [feedback, setFeedback] = useState({ id: 0, text: '' });
+  const [energyBurst, setEnergyBurst] = useState(0);
+  const shouldFocus = useRef(false);
+  const today = useToday();
+
+  const skills = useApexStore((state) => state.skills);
+  const layout = useApexStore((state) => state.crownLayout);
+  const spheres = useApexStore((state) => state.spheres);
+  const habits = useApexStore((state) => state.habits);
+  const addSkill = useApexStore((state) => state.addSkill);
+  const logPractice = useApexStore((state) => state.logSkillPractice);
+  const openAssistant = useApexStore((state) => state.openAssistant);
+  const notify = useApexStore((state) => state.showNotice);
+
+  const worlds = useMemo(() => buildCrownWorlds(skills, layout), [skills, layout]);
+  const world = worlds.find((item) => item.id === worldId);
+  const branch = world?.branches.find((item) => item.id === branchId);
+  const leaf = branch?.leaves.find((item) => item.id === leafId);
+  const skill = leaf ? findCrownSkill(leaf, skills) : undefined;
+  const requirement = leaf ? crownPrerequisite(worlds, leaf, skills) : undefined;
+  const branchPages = Math.max(1, Math.ceil((world?.branches.length ?? 0) / CROWN_BRANCHES_PER_PAGE));
+  const leafPages = Math.max(1, Math.ceil((branch?.leaves.length ?? 0) / CROWN_SKILLS_PER_PAGE));
+  const currentBranchPage = branch && world ? Math.floor(world.branches.indexOf(branch) / CROWN_BRANCHES_PER_PAGE) : Math.min(branchPage, branchPages - 1);
+  const currentLeafPage = branch && leaf ? Math.floor(branch.leaves.indexOf(leaf) / CROWN_SKILLS_PER_PAGE) : Math.min(leafPage, leafPages - 1);
+  const shownBranches = world?.branches.slice(currentBranchPage * CROWN_BRANCHES_PER_PAGE, (currentBranchPage + 1) * CROWN_BRANCHES_PER_PAGE) ?? [];
+  const shownLeaves = branch?.leaves.slice(currentLeafPage * CROWN_SKILLS_PER_PAGE, (currentLeafPage + 1) * CROWN_SKILLS_PER_PAGE) ?? [];
+  const habit = skill ? habits.find((item) => item.skillId === skill.id) : undefined;
+  const view = library ? 'library' : isDetail && leaf ? 'detail' : world ? 'world' : 'overview';
+  const headingKey = view === 'world' ? world?.id : view === 'detail' ? leaf?.id : view;
+
+  useLayoutEffect(() => {
+    const element = host.current;
+    if (!element) return;
+    const measure = (width: number) => setNarrow(width < 850);
+    measure(element.clientWidth);
+    const observer = new ResizeObserver(([entry]) => measure(entry.contentRect.width));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!shouldFocus.current) return;
+    shouldFocus.current = false;
+    window.scrollTo(0, 0);
+    const heading = titleRef.current ?? host.current?.querySelector<HTMLElement>('main h1');
+    heading?.focus({ preventScroll: true });
+  }, [view, headingKey]);
+
+  function revealWorld(id: WorldId, selectedBranch?: CrownBranch, selectedLeaf?: CrownLeaf) {
+    const chosen = worlds.find((item) => item.id === id);
+    if (!chosen) return;
+    const initial = selectedBranch ?? chosen.branches.find((item) => item.id === chosen.initialBranch);
+    const node = selectedLeaf ?? initial?.leaves.find((item) => item.id === chosen.initialLeaf) ?? initial?.leaves[0];
+    shouldFocus.current = view !== 'world' || worldId !== id;
+    setBranchOnEntrance(view !== 'world' || worldId !== id);
+    setWorldId(id);
+    setBranchPage(0);
+    setLeafPage(0);
+    setBranchId(initial?.id ?? null);
+    setLeafId(node?.id ?? null);
+    setDetail(false);
+    setLibrary(false);
+  }
+
+  function revealOverview() {
+    shouldFocus.current = view !== 'overview';
+    setWorldId(null);
+    setDetail(false);
+    setLibrary(false);
+  }
+
+  function toggleBranch(next: CrownBranch) {
+    const open = branchId === next.id;
+    setBranchOnEntrance(false);
+    setBranchPage(currentBranchPage);
+    setLeafPage(0);
+    setBranchId(open ? null : next.id);
+    setLeafId(open ? null : next.leaves[0]?.id ?? null);
+  }
+
+  function pageBranches(page: number) {
+    setBranchPage(page);
+    setBranchId(null);
+    setLeafId(null);
+  }
+
+  function pageLeaves(page: number) {
+    setBranchOnEntrance(false);
+    setLeafPage(page);
+    setLeafId(branch?.leaves[page * CROWN_SKILLS_PER_PAGE]?.id ?? null);
+  }
+
+  function selectLeaf(next: CrownLeaf, pointer: boolean) {
+    setLeafId(next.id);
+    if (!narrow || !pointer) return;
+    window.requestAnimationFrame(() => {
+      const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+      host.current?.querySelector('.crown-insight')?.scrollIntoView({ block: 'nearest', behavior });
+    });
+  }
+
+  function revealDetail() {
+    if (!leaf) return;
+    shouldFocus.current = true;
+    setFeedback({ id: 0, text: '' });
+    setEnergyBurst(0);
+    setDetail(true);
+  }
+
+  function revealLibrary() {
+    shouldFocus.current = true;
+    setLibrary(true);
+  }
+
+  function leaveDetail() {
+    shouldFocus.current = true;
+    setBranchOnEntrance(true);
+    setDetail(false);
+  }
+
+  function practice(worldToUse: CrownWorld, node: CrownLeaf) {
+    if (crownPrerequisite(worlds, node, skills)) return;
+    const sphereId = getCrownSkillSphere(worldToUse, node, spheres);
+    const target = findCrownSkill(node, skills) ?? (sphereId ? addSkill({
+      id: node.existingId ?? node.id, name: node.title, sphereId, description: node.description, icon: 'Sparkles',
+    }) : undefined);
+    if (!target) return;
+    logPractice(target.id, CROWN_XP, `Сессия: ${node.title}`, today);
+    const current = useApexStore.getState().skills.find((item) => item.id === target.id);
+    setFeedback((previous) => ({ id: previous.id + 1, text: current && current.level > target.level ? `+${CROWN_XP} XP · Уровень ${current.level}` : `+${CROWN_XP} XP · Сессия записана` }));
+    setEnergyBurst((previous) => previous + 1);
+  }
+
+  function editSelected() {
+    if (leaf) setEditor({ target: { nodeId: leaf.id, skillId: skill?.id } });
+  }
+
+  function analyzeSelected() {
+    if (leaf) openAssistant(summarizeSkill(leaf.title, leaf.description, leaf.minutes, today, skill));
+  }
+
+  function afterSave(saved: Skill) {
+    const current = useApexStore.getState();
+    const location = findCrownNode(buildCrownWorlds(current.skills, current.crownLayout), saved.id);
+    setEditor(null);
+    notify('Навык сохранён');
+    if (!location) {
+      revealLibrary();
+      return;
+    }
+    shouldFocus.current = true;
+    setLibrary(false);
+    setWorldId(location.world.id);
+    setBranchId(location.branch.id);
+    setLeafId(location.leaf.id);
+    setBranchOnEntrance(view !== 'world' || world?.id !== location.world.id);
+    setDetail(view === 'detail');
+  }
+
+  const skillSphere = world && leaf ? skill?.sphereId ?? getCrownSkillSphere(world, leaf, spheres) : undefined;
+  const draft: SkillDraft | undefined = leaf && skillSphere ? {
+    id: skill?.id ?? leaf.existingId ?? leaf.id, sphereId: skillSphere, name: skill?.name ?? leaf.title, description: leaf.description, icon: skill?.icon ?? 'Sparkles',
+  } : undefined;
+  const statsSkill = dialog === 'stats' ? skill ?? (draft && createSkillRecord(draft)) : undefined;
+  const tone = world ? crownTone(world.color, world.light) : crownTone('#ffc675', '#fff3dd');
+  return (
+    <section ref={host} className="crown" data-view={view} data-narrow={narrow} style={tone} aria-label="Крона — дерево навыков">
+      <main className="crown-main" id="workspace-content" tabIndex={-1}>
+        {(view === 'overview' || view === 'world') && <div className="crown-library-shortcut crown-workspace-actions">
+          <button type="button" className="action action-small" onClick={revealLibrary} aria-label="Мои навыки"><Grid2X2 size={15} aria-hidden="true" /><span>Мои навыки</span></button>
+          <button type="button" className="action action-small action-violet" onClick={() => setEditor({ branchId: branch?.id ?? world?.branches[0]?.id })} aria-label="Добавить навык"><Plus size={16} aria-hidden="true" /><span>Навык</span></button>
+        </div>}
+        {view === 'overview' && <CrownOverview narrow={narrow} worlds={worlds} onWorld={revealWorld} onLibrary={revealLibrary} />}
+        {view === 'library' && (
+          <section className="crown-library">
+            <button type="button" className="crown-back" onClick={revealOverview}><ArrowLeft size={18} aria-hidden="true" /> Иггдрасиль</button>
+            <h1 tabIndex={-1} ref={titleRef}>Мои навыки</h1>
+            <SkillMatrix worlds={worlds} onCreate={() => setEditor({})} onEdit={(target) => setEditor({ target })} />
+          </section>
+        )}
+        {view === 'world' && world && (
+          <section className="crown-world-layout" data-world={world.id}>
+            <div className="crown-world-scene">
+              <header className="crown-world-title">
+                <button type="button" className="crown-back" onClick={revealOverview}><ArrowLeft aria-hidden="true" /> Иггдрасиль</button>
+                <h1 ref={titleRef} tabIndex={-1}>{world.title}</h1>
+                <p className="crown-world-subtitle">{world.subtitle}</p>
+                <p className="crown-world-count">{world.id === 'midgard' ? <Leaf aria-hidden="true" /> : <Star />}{skillCountLabel(countCrownLeaves(world))}</p>
+                <button type="button" className="crown-world-edit action action-quiet action-small" onClick={() => setWorldEditor(true)}><Pencil size={14} aria-hidden="true" /> Редактировать мир</button>
+              </header>
+              <CrownWorldMap key={`${world.id}-${currentBranchPage}`} narrow={narrow} world={world} worlds={worlds} branches={shownBranches} visibleLeaves={shownLeaves} expanded={branch} selected={leaf} entrance={branchOnEntrance} skills={skills}
+                onBranch={toggleBranch} onLeaf={selectLeaf} onRoot={() => revealWorld(world.id)} />
+              {(branchPages > 1 || leafPages > 1) && <div className="crown-directory-pages">
+                {branchPages > 1 && <MapPages name="Ветви" page={currentBranchPage} count={branchPages} onChange={pageBranches} />}
+                {leafPages > 1 && <MapPages name="Навыки ветви" page={currentLeafPage} count={leafPages} onChange={pageLeaves} />}
+              </div>}
+            </div>
+            <div className="crown-world-side">
+              <CrownInsightCard key={leaf?.id ?? 'empty'} world={world} leaf={leaf} skill={skill} prerequisite={requirement} onOpen={revealDetail} />
+              {leaf && <div className="crown-item-actions"><button type="button" className="action action-small" onClick={editSelected}><Pencil size={15} aria-hidden="true" /> Редактировать</button><button type="button" className="action action-small action-violet" onClick={analyzeSelected}><Sparkles size={15} aria-hidden="true" /> GPT</button></div>}
+            </div>
+          </section>
+        )}
+        {view === 'detail' && world && leaf && (
+          <section className="crown-detail" data-world={world.id}>
+            <header className="crown-detail-heading">
+              <nav className="crown-crumbs" aria-label="Путь навыка">
+                <button type="button" onClick={revealOverview}>Иггдрасиль</button><span aria-hidden="true">/</span>
+                <button type="button" onClick={leaveDetail}>{world.title}</button><span aria-hidden="true">/</span>
+                <button type="button" onClick={leaveDetail}>{branch?.title}</button>
+              </nav>
+              <Star className="crown-detail-title-star" /><h1 ref={titleRef} tabIndex={-1}>{leaf.title}</h1><p>{leaf.description || 'Формат практики пока не задан.'}</p>
+              <div className="crown-item-actions"><button type="button" className="action action-small" onClick={editSelected}><Pencil size={15} aria-hidden="true" /> Редактировать навык</button><button type="button" className="action action-small action-violet" onClick={analyzeSelected}><Sparkles size={15} aria-hidden="true" /> Разобрать с GPT</button></div>
+            </header>
+            <CrownSkillDetail key={leaf.id} narrow={narrow} leaf={leaf} skill={skill} habit={habit} prerequisite={requirement} canOpenStats={Boolean(skill || draft)}
+              burst={feedback.id} message={feedback.text} onPlan={() => { if (!requirement && draft) setDialog('plan'); }}
+              onComplete={() => practice(world, leaf)} onStats={() => setDialog('stats')} />
+            {energyBurst > 0 && <div key={energyBurst} className="crown-practice-light" aria-hidden="true" />}
+          </section>
+        )}
+      </main>
+      {dialog === 'plan' && leaf && !requirement && draft && (
+        <CreateTaskModal heading="Запланировать сессию" defaultTitle={leaf.title} defaultSphereId={draft.sphereId} linkedSkill={draft}
+          defaultDurationMinutes={leaf.minutes} defaultDate={today} onClose={() => setDialog(null)}
+          onCreated={(task) => setFeedback((previous) => ({ id: previous.id + 1, text: task.placement === 'backlog' ? 'Сессия добавлена на потом' : 'Сессия добавлена в расписание' }))} />
+      )}
+      {statsSkill && <SkillDetailModal today={today} skill={statsSkill} readOnly={!skill || Boolean(requirement)} onClose={() => setDialog(null)} />}
+      {editor && <SkillEditor target={editor.target} defaultBranchId={editor.branchId} onClose={() => setEditor(null)} onSaved={afterSave}
+        onArchived={(archived) => { setEditor(null); revealLibrary(); notify(archived ? 'Навык в архиве. История сохранена.' : 'Навык восстановлен'); }} />}
+      {worldEditor && world && <CrownWorldEditor world={world} onClose={() => setWorldEditor(false)} />}
+    </section>
+  );
+}
+
+function MapPages({ name, page, count, onChange }: { name: string; page: number; count: number; onChange: (page: number) => void }) {
+  return <div className="crown-page-control" role="group" aria-label={name}>
+    <button type="button" className="action-icon action-quiet" aria-label={`${name}: предыдущая страница`} onClick={() => onChange(page - 1)} disabled={page <= 0}><ChevronLeft size={16} aria-hidden="true" /></button>
+    <span className="tabular" aria-live="polite">{name} · {page + 1}/{count}</span>
+    <button type="button" className="action-icon action-quiet" aria-label={`${name}: следующая страница`} onClick={() => onChange(page + 1)} disabled={page >= count - 1}><ChevronRight size={16} aria-hidden="true" /></button>
+  </div>;
+}

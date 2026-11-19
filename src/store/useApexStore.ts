@@ -1,0 +1,614 @@
+import { create } from 'zustand';
+import { createJSONStorage, persist } from 'zustand/middleware';
+import { createSeedData } from '../data/seedData';
+import { buildCrownWorlds, CROWN_BRANCH_LIMIT, CROWN_WORLDS, createsCrownCycle, crownPrerequisite, findCrownNode, findCrownSkill, findCrownTemplate, getCrownSkillSphere, type CrownWorldEdit, type WorldId } from '../data/crownTree';
+import type { AssistantSkillContext } from '../data/assistant';
+import {
+  DailyCheckIn,
+  HabitMark,
+  HabitPlan,
+  LifeSphere,
+  OpenLoopDecision,
+  ScreenId,
+  Skill,
+  SkillDraft,
+  SkillEdit,
+  SkillTarget,
+  SphereId,
+  TaskBlock,
+  TaskDraft,
+  Theme,
+  UserProfile,
+  WeeklyReviewData,
+} from '../types/apex';
+import { addDaysISO, getTodayISO } from '../utils/date';
+import { getHabitReward } from '../utils/progress';
+import {
+  BACKLOG_REVIEW_AT, getHabitMark, habitPlanError, hasHabitSpace, hasPrioritySpace, isDay, isEffort,
+  isHabitActive, isHabitDue, isInQueue, MAX_ACTIVE_HABITS, moveTask, openHabitWindow, pauseHabitWindows,
+  replaceHabitSchedule, resolveDay, taskTimeError, type ActionResult,
+} from '../utils/behavior';
+import { createEmptyWorkspace, DATA_VERSION, normalizeWorkspace, selectWorkspace, STORAGE_KEY, type WorkspaceData } from './persistence';
+
+const priorityError = 'На этот день уже выбрано три приоритета. Снимите один, чтобы добавить другой.';
+const habitSpaceError = `Одновременно можно вести ${MAX_ACTIVE_HABITS} привычки. Приостановите одну или сохраните эту на потом.`;
+
+function uid(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export function createSkillRecord({ id, name, sphereId, description, icon }: Omit<SkillDraft, 'id'> & { id?: string }): Skill {
+  return {
+    id: id ?? uid('skill'),
+    name: name.trim(),
+    sphereId,
+    level: 1,
+    currentXp: 0,
+    xpToNextLevel: 100,
+    description: description.trim(),
+    icon: icon || 'Zap',
+    history: [],
+  };
+}
+
+function resolveSkillTarget(state: WorkspaceData, target?: SkillTarget) {
+  const worlds = buildCrownWorlds(state.skills, state.crownLayout);
+  const node = findCrownNode(worlds, target?.nodeId ?? target?.skillId);
+  const current = state.skills.find((item) => item.id === target?.skillId) ?? (node && findCrownSkill(node.leaf, state.skills));
+  const template = findCrownTemplate(current?.crownNodeId ?? node?.leaf.id);
+  const defaultSphere = node && getCrownSkillSphere(node.world, node.leaf, state.spheres);
+  const skill = current ?? (node && defaultSphere ? createSkillRecord({
+    id: node.leaf.existingId ?? node.leaf.id, name: node.leaf.title, sphereId: defaultSphere, description: node.leaf.description, icon: 'Sparkles',
+  }) : undefined);
+  return { worlds, node, current, template, skill };
+}
+
+/** Применяет начисление XP к навыку (с переносом остатка XP при повышении уровня) */
+function applyXpToSkill(
+  skill: Skill,
+  xpDelta: number,
+  source: string,
+  date: string,
+  sourceId?: string,
+): Skill {
+  if (xpDelta >= 0) {
+    let level = skill.level;
+    let currentXp = skill.currentXp + xpDelta;
+    let xpToNextLevel = skill.xpToNextLevel;
+
+    while (currentXp >= xpToNextLevel && level < 100) {
+      currentXp -= xpToNextLevel;
+      level += 1;
+      xpToNextLevel = level * 100;
+    }
+
+    if (level >= 100 && currentXp > xpToNextLevel) {
+      currentXp = xpToNextLevel;
+    }
+
+    const updatedHistory =
+      xpDelta > 0
+        ? [...skill.history, { date, xpGained: xpDelta, source, sourceId }]
+        : skill.history;
+
+    return { ...skill, level, currentXp, xpToNextLevel, history: updatedHistory };
+  }
+
+  // Откат XP (например, при снятии отметки выполнения)
+  let level = skill.level;
+  let currentXp = skill.currentXp + xpDelta; // xpDelta < 0
+  let xpToNextLevel = skill.xpToNextLevel;
+
+  while (currentXp < 0 && level > 1) {
+    level -= 1;
+    xpToNextLevel = level * 100;
+    currentXp += xpToNextLevel;
+  }
+
+  if (currentXp < 0) currentXp = 0;
+
+  // Удаляем последнюю запись истории, соответствующую sourceId или источнику
+  const historyCopy = [...skill.history];
+  let removeIdx = -1;
+  for (let i = historyCopy.length - 1; i >= 0; i--) {
+    if (sourceId && historyCopy[i].sourceId === sourceId) {
+      removeIdx = i;
+      break;
+    }
+    if (!sourceId && historyCopy[i].source === source && historyCopy[i].xpGained === Math.abs(xpDelta)) {
+      removeIdx = i;
+      break;
+    }
+  }
+  if (removeIdx !== -1) {
+    historyCopy.splice(removeIdx, 1);
+  }
+
+  return { ...skill, level, currentXp, xpToNextLevel, history: historyCopy };
+}
+
+/** Применяет начисление XP к глобальному профилю */
+function applyXpToProfile(profile: UserProfile, xpDelta: number): UserProfile {
+  if (xpDelta >= 0) {
+    let level = profile.level;
+    let currentXp = profile.currentXp + xpDelta;
+    let xpToNextLevel = profile.xpToNextLevel;
+
+    while (currentXp >= xpToNextLevel && level < 100) {
+      currentXp -= xpToNextLevel;
+      level += 1;
+      xpToNextLevel = level * 250;
+    }
+    return { ...profile, level, currentXp, xpToNextLevel };
+  }
+
+  let level = profile.level;
+  let currentXp = profile.currentXp + xpDelta;
+  let xpToNextLevel = profile.xpToNextLevel;
+
+  while (currentXp < 0 && level > 1) {
+    level -= 1;
+    xpToNextLevel = level * 250;
+    currentXp += xpToNextLevel;
+  }
+  if (currentXp < 0) currentXp = 0;
+  return { ...profile, level, currentXp, xpToNextLevel };
+}
+
+export interface ApexState extends WorkspaceData {
+  // UI состояние (не сохраняется в localStorage при необходимости или сбрасывается при старте)
+  activeScreen: ScreenId;
+  activeFocusTaskId: string | null;
+  isCommandPaletteOpen: boolean;
+  isSettingsOpen: boolean;
+  assistant: { skill?: AssistantSkillContext } | null;
+  notice: { id: string; text: string; kind: 'message' | 'xp' | 'level' } | null;
+
+  // Навигация и модалки
+  setActiveScreen: (screen: ScreenId) => void;
+  setActiveFocusTask: (taskId: string | null) => void;
+  setCommandPaletteOpen: (open: boolean) => void;
+  setSettingsOpen: (open: boolean) => void;
+  openAssistant: (skill?: AssistantSkillContext) => void;
+  closeAssistant: () => void;
+  showNotice: (text: string, kind?: 'message' | 'xp' | 'level') => void;
+  clearNotice: (id: string) => void;
+  setTheme: (theme: Theme) => void;
+  renameProfile: (name: string) => void;
+
+  // Сферы жизни
+  addSphere: (sphere: Omit<LifeSphere, 'id'>) => void;
+  updateSphere: (id: SphereId, patch: Partial<Omit<LifeSphere, 'id'>>) => void;
+  deleteSphere: (id: SphereId) => void;
+
+  // Навыки
+  addSkill: (input: { name: string; sphereId: SphereId; description: string; icon?: string; id?: string }) => Skill;
+  saveSkill: (input: SkillEdit, target?: SkillTarget) => { ok: true; skill: Skill } | { ok: false; error: string };
+  setSkillArchived: (target: SkillTarget, archived: boolean) => ActionResult;
+  saveCrownWorld: (id: WorldId, edit: CrownWorldEdit) => ActionResult;
+  logSkillPractice: (skillId: string, xpGained: number, source: string, date?: string) => void;
+
+  // Задачи и таймлайн
+  addTask: (input: TaskDraft, queueReviewed?: boolean, linkedSkill?: SkillDraft) => { ok: true; task: TaskBlock } | { ok: false; error: string };
+  deleteTask: (id: string) => void;
+  toggleTaskComplete: (id: string) => void;
+  logFocusSession: (id: string, seconds: number) => void;
+  scheduleTask: (id: string, date: string, startTime?: string, placement?: 'day' | 'backlog', durationMinutes?: number) => ActionResult;
+  editTask: (id: string, input: TaskDraft, queueReviewed?: boolean) => ActionResult;
+  toggleBigThree: (id: string) => void;
+
+  // Привычки и чек-ины
+  saveHabit: (input: { title: string; sphereId: SphereId; plan: HabitPlan; active: boolean; skillId?: string | null }, id?: string) => ActionResult;
+  pauseHabit: (id: string) => void;
+  recordHabit: (id: string, date: string, mark: HabitMark | null) => void;
+  upsertCheckIn: (checkIn: DailyCheckIn) => void;
+  closeDay: (date: string, decisions: Record<string, OpenLoopDecision>, win: string, nextStep: string) => ActionResult;
+  editDayReflection: (date: string, win: string, nextStep: string) => void;
+
+  // Рефлексия недели
+  updateWeeklyReview: (weekStart: string, patch: Partial<Omit<WeeklyReviewData, 'weekStart'>>) => void;
+
+  // Управление данными (бэкап, сброс, чистый старт)
+  resetToDemoData: () => void;
+  clearAllData: () => void;
+  exportBackupJson: () => string;
+  importBackupJson: (rawJson: string) => { ok: boolean; error?: string };
+}
+
+export const useApexStore = create<ApexState>()(
+  persist<ApexState, [], [], WorkspaceData>(
+    (set, get) => ({
+      ...createEmptyWorkspace(),
+
+      activeScreen: 'dashboard',
+      activeFocusTaskId: null,
+      isCommandPaletteOpen: false,
+      isSettingsOpen: false,
+      assistant: null,
+      notice: null,
+
+      setActiveScreen: (screen) => set({ activeScreen: screen }),
+      setActiveFocusTask: (taskId) => set({ activeFocusTaskId: taskId }),
+      setCommandPaletteOpen: (open) => set({ isCommandPaletteOpen: open }),
+      setSettingsOpen: (open) => set({ isSettingsOpen: open }),
+      openAssistant: (skill) => set({ assistant: { skill } }),
+      closeAssistant: () => set({ assistant: null }),
+
+      showNotice: (text, kind = 'message') => set({ notice: { id: uid('notice'), text, kind } }),
+      clearNotice: (id) => set((state) => state.notice?.id === id ? { notice: null } : state),
+      setTheme: (theme) => set({ theme }),
+      renameProfile: (name) => set((state) => ({ profile: { ...state.profile, name: name.trim().slice(0, 64) || state.profile.name } })),
+
+      addSphere: (sphereInput) => {
+        const id = uid('sphere') as SphereId;
+        set((state) => ({
+          spheres: [...state.spheres, { ...sphereInput, id }],
+        }));
+      },
+
+      updateSphere: (id, patch) => {
+        set((state) => ({
+          spheres: state.spheres.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+        }));
+      },
+
+      deleteSphere: (id) => {
+        set((state) => {
+          if (state.spheres.length <= 1) return state;
+          const fallbackSphere = state.spheres.find((s) => s.id !== id)?.id || 'personal';
+          return {
+            spheres: state.spheres.filter((s) => s.id !== id),
+            skills: state.skills.map((sk) => (sk.sphereId === id ? { ...sk, sphereId: fallbackSphere } : sk)),
+            tasks: state.tasks.map((t) => (t.sphereId === id ? { ...t, sphereId: fallbackSphere } : t)),
+            habits: state.habits.map((h) => (h.sphereId === id ? { ...h, sphereId: fallbackSphere } : h)),
+          };
+        });
+      },
+
+      addSkill: (input) => {
+        const existing = input.id ? get().skills.find((skill) => skill.id === input.id) : undefined;
+        if (existing) return existing;
+        const newSkill = createSkillRecord(input);
+        set((state) => ({
+          skills: [...state.skills, newSkill],
+        }));
+        return newSkill;
+      },
+
+      saveSkill: (input, target) => {
+        const state = get();
+        const { worlds, node, current, template, skill } = resolveSkillTarget(state, target);
+        if (target && !skill) return { ok: false, error: 'Навык больше не найден.' };
+        const name = input.name.trim();
+        if (!name || name.length > 80 || !state.spheres.some((sphere) => sphere.id === input.sphereId)) return { ok: false, error: 'Укажите название (до 80 символов) и сферу.' };
+        if (!Number.isInteger(input.practiceMinutes) || input.practiceMinutes < 5 || input.practiceMinutes > 480) return { ok: false, error: 'Длительность сессии — от 5 до 480 минут.' };
+        if (input.crownBranchId !== null && !worlds.some((world) => world.branches.some((branch) => branch.id === input.crownBranchId))) return { ok: false, error: 'Выберите существующую ветвь.' };
+        const requirement = input.crownBranchId && input.requiresNodeId ? findCrownNode(worlds, input.requiresNodeId) : undefined;
+        const nodeId = template?.leaf.id ?? node?.leaf.id ?? skill?.id;
+        if (input.crownBranchId && input.requiresNodeId && (!requirement || (nodeId && createsCrownCycle(worlds, nodeId, requirement.leaf.id)))) return { ok: false, error: 'Выберите доступное условие без круговой связи между навыками.' };
+        const details = { name, sphereId: input.sphereId, description: input.description.trim().slice(0, 600), icon: input.icon || 'Sparkles' };
+        const saved: Skill = {
+          ...(skill ?? createSkillRecord(details)), ...details, practiceMinutes: input.practiceMinutes,
+          crownNodeId: template?.leaf.id, crownBranchId: input.crownBranchId, requiresNodeId: requirement?.leaf.id ?? null,
+        };
+        set({ skills: current ? state.skills.map((item) => item.id === current.id ? saved : item) : [...state.skills, saved] });
+        return { ok: true, skill: saved };
+      },
+
+      setSkillArchived: (target, archived) => {
+        const state = get();
+        const { skill, current, node, template } = resolveSkillTarget(state, target);
+        if (!skill) return { ok: false, error: 'Навык больше не найден.' };
+        const saved = { ...skill, archived, crownNodeId: template?.leaf.id, practiceMinutes: skill.practiceMinutes ?? node?.leaf.minutes };
+        set({ skills: current ? state.skills.map((item) => item.id === current.id ? saved : item) : [...state.skills, saved] });
+        return { ok: true };
+      },
+
+      saveCrownWorld: (id, edit) => {
+        const state = get();
+        const world = CROWN_WORLDS.find((item) => item.id === id);
+        if (!world) return { ok: false, error: 'Мир не найден.' };
+        const title = edit.title.trim();
+        const subtitle = edit.subtitle.trim();
+        if (!title || !subtitle || title.length > 36 || subtitle.length > 90) return { ok: false, error: 'Укажите название (до 36 символов) и описание мира (до 90).' };
+        const current = state.crownLayout[id]?.branches ?? world.branches;
+        const branches = edit.branches.map((branch) => ({ id: branch.id || uid('branch'), title: branch.title.trim() }));
+        const branchIds = new Set(branches.map((branch) => branch.id));
+        if (branches.length > CROWN_BRANCH_LIMIT || branches.length !== branchIds.size || branches.some((branch) => !branch.title || branch.title.length > 40)
+          || edit.branches.some((branch) => branch.id && !current.some((previous) => previous.id === branch.id))) return { ok: false, error: 'Укажите названия ветвей (до 40 символов). Можно иметь до 18 ветвей в мире.' };
+        if (world.branches.some((branch) => !branchIds.has(branch.id))) return { ok: false, error: 'Существующие ветви можно переименовать, но не удалить.' };
+        if (current.some((branch) => !branchIds.has(branch.id) && state.skills.some((skill) => skill.crownBranchId === branch.id))) return { ok: false, error: 'Сначала перенесите навыки из удаляемой ветви. Проверьте и архив.' };
+        set({ crownLayout: { ...state.crownLayout, [id]: { title, subtitle, branches } } });
+        return { ok: true };
+      },
+
+      logSkillPractice: (skillId, xpGained, source, date = getTodayISO()) => {
+        if (!Number.isFinite(xpGained)) return;
+        const amount = Math.min(1000, Math.max(1, Math.round(xpGained)));
+        const state = get();
+        const targetSkill = state.skills.find((s) => s.id === skillId);
+        if (!targetSkill || targetSkill.archived) return;
+        const worlds = buildCrownWorlds(state.skills, state.crownLayout);
+        const node = findCrownNode(worlds, skillId);
+        if (node && crownPrerequisite(worlds, node.leaf, state.skills)) return;
+
+        const updatedSkill = applyXpToSkill(
+          targetSkill,
+          amount,
+          source.trim() || 'Практика',
+          date,
+        );
+
+        set((s) => ({
+          skills: s.skills.map((sk) => (sk.id === skillId ? updatedSkill : sk)),
+          profile: applyXpToProfile(s.profile, amount),
+        }));
+
+        const leveled = updatedSkill.level > targetSkill.level;
+        get().showNotice(leveled ? `${targetSkill.name} · уровень ${updatedSkill.level}` : `+${amount} XP · ${targetSkill.name}`, leveled ? 'level' : 'xp');
+      },
+
+      addTask: (input, queueReviewed = false, linkedSkill) => {
+        const state = get();
+        const today = getTodayISO();
+        if (!input.title.trim() || !state.spheres.some((sphere) => sphere.id === input.sphereId) || !isEffort(input.energy)) return { ok: false, error: 'Укажите название, сферу и усилие.' };
+        const startTime = input.placement === 'day' ? input.startTime || undefined : undefined;
+        const error = taskTimeError(state.tasks, input.date, startTime, input.durationMinutes);
+        if (error) return { ok: false, error };
+        if (input.placement === 'day' && (input.date < today || state.reflections[input.date])) return { ok: false, error: 'Выберите открытый день или сохраните задачу в списке на потом.' };
+        if (input.placement === 'backlog' && !queueReviewed && state.tasks.filter((task) => isInQueue(task, today)).length >= BACKLOG_REVIEW_AT) return { ok: false, error: 'Список на потом уже большой. Проверьте его перед сохранением.' };
+        if (input.placement === 'day' && input.isBigThree && !hasPrioritySpace(state.tasks, input.date)) return { ok: false, error: priorityError };
+        const target = linkedSkill ? state.skills.find((skill) => skill.id === linkedSkill.id) : undefined;
+        if (linkedSkill && (target ?? linkedSkill).sphereId !== input.sphereId) return { ok: false, error: 'Сфера навыка изменилась. Откройте форму ещё раз.' };
+        const newTask: TaskBlock = {
+          ...input,
+          skillId: linkedSkill?.id ?? input.skillId,
+          title: input.title.trim(),
+          id: uid('task'),
+          startTime,
+          isBigThree: input.placement === 'day' && input.isBigThree,
+          isCompleted: false,
+          xpReward: Math.max(5, Math.round(input.durationMinutes / 5) * 5),
+        };
+        set({
+          tasks: [...state.tasks, newTask],
+          skills: linkedSkill && !target ? [...state.skills, createSkillRecord(linkedSkill)] : state.skills,
+        });
+        return { ok: true, task: newTask };
+      },
+
+      deleteTask: (id) => {
+        set((state) => ({
+          tasks: state.tasks.filter((t) => t.id !== id),
+          activeFocusTaskId: state.activeFocusTaskId === id ? null : state.activeFocusTaskId,
+        }));
+      },
+
+      toggleTaskComplete: (id) => {
+        const state = get();
+        const task = state.tasks.find((t) => t.id === id);
+        if (!task) return;
+
+        const nextCompleted = !task.isCompleted;
+        const date = getTodayISO();
+        if (nextCompleted && task.date > date && task.placement !== 'backlog') return get().showNotice('Сначала перенесите задачу на сегодня.');
+        const skill =
+          state.skills.find((sk) => sk.id === task.skillId) ||
+          state.skills.find((sk) => !sk.archived && sk.sphereId === task.sphereId);
+        const sourceId = `task:${task.id}`;
+        const priorReward = state.skills.flatMap((item) => item.history).find((entry) => entry.sourceId === sourceId)?.xpGained ?? (!skill && task.completedOn ? task.xpReward : 0);
+        const delta = nextCompleted ? task.xpReward : -priorReward;
+        set((s) => ({
+          tasks: s.tasks.map((task) => task.id === id ? { ...task, isCompleted: nextCompleted, completedOn: nextCompleted ? date : undefined } : task),
+          skills: s.skills.map((item) => {
+            if (!delta || (nextCompleted ? item.id !== skill?.id : !item.history.some((entry) => entry.sourceId === sourceId))) return item;
+            return applyXpToSkill(item, delta, `Задача: ${task.title}`, date, sourceId);
+          }),
+          profile: applyXpToProfile(s.profile, delta),
+        }));
+        if (delta > 0 && nextCompleted) {
+          const newLevel = get().skills.find((item) => item.id === skill?.id)?.level;
+          const leveled = skill && newLevel !== undefined && newLevel > skill.level;
+          const profileLevel = get().profile.level;
+          const profileLeveled = profileLevel > state.profile.level;
+          get().showNotice(leveled && skill ? `${skill.name} · уровень ${newLevel}` : profileLeveled ? `Профиль · уровень ${profileLevel}` : `+${delta} XP · задача выполнена`, leveled || profileLeveled ? 'level' : 'xp');
+        }
+      },
+
+      logFocusSession: (id, seconds) => {
+        if (!Number.isFinite(seconds) || seconds < 1) return;
+        const date = getTodayISO();
+        set((state) => ({ tasks: state.tasks.map((task) => task.id === id ? {
+          ...task, focusSessions: [...(task.focusSessions ?? []), { date, seconds: Math.floor(seconds) }],
+        } : task) }));
+      },
+
+      scheduleTask: (id, date, startTime, placement = 'day', durationMinutes) => {
+        const state = get();
+        const task = state.tasks.find((item) => item.id === id);
+        if (!task || task.isCompleted) return { ok: false, error: 'Только незавершённые задачи можно перенести.' };
+        const today = getTodayISO();
+        if (!isDay(date) || (placement === 'day' && (date < today || state.reflections[date]))) return { ok: false, error: 'Выберите открытый день.' };
+        const duration = durationMinutes ?? task.durationMinutes;
+        const error = taskTimeError(state.tasks, date, placement === 'day' ? startTime : undefined, duration, id);
+        if (error) return { ok: false, error };
+        const moved = moveTask(task, placement === 'day' ? date : task.date, placement, startTime || undefined, task.date < today);
+        if (moved.isBigThree && !hasPrioritySpace(state.tasks, moved.date, id)) return { ok: false, error: priorityError };
+        set({ tasks: state.tasks.map((item) => item.id === id ? { ...moved, durationMinutes: duration } : item) });
+        return { ok: true };
+      },
+
+      editTask: (id, input, queueReviewed = false) => {
+        const state = get();
+        const task = state.tasks.find((item) => item.id === id);
+        const title = input.title.trim();
+        const today = getTodayISO();
+        if (!task || !title || title.length > 140) return { ok: false, error: 'Укажите название задачи (до 140 символов).' };
+        if (task.isCompleted) {
+          set({ tasks: state.tasks.map((item) => item.id === id ? { ...item, title } : item) });
+          return { ok: true };
+        }
+        const selectedSkill = input.skillId ? state.skills.find((skill) => skill.id === input.skillId) : undefined;
+        if (!state.spheres.some((sphere) => sphere.id === input.sphereId) || !isEffort(input.energy)
+          || (input.skillId && (!selectedSkill || (input.skillId !== task.skillId && selectedSkill.archived)))) return { ok: false, error: 'Проверьте сферу, нагрузку и выбранный навык.' };
+        if (input.placement === 'day' && (input.date < today || state.reflections[input.date])) return { ok: false, error: 'Выберите открытый день.' };
+        const start = input.placement === 'day' ? input.startTime || undefined : undefined;
+        const error = taskTimeError(state.tasks, input.date, start, input.durationMinutes, id);
+        if (error) return { ok: false, error };
+        if (input.placement === 'day' && input.isBigThree && !hasPrioritySpace(state.tasks, input.date, id)) return { ok: false, error: priorityError };
+        if (input.placement === 'backlog' && !isInQueue(task, today) && !queueReviewed && state.tasks.filter((item) => isInQueue(item, today)).length >= BACKLOG_REVIEW_AT) return { ok: false, error: 'Проверьте список на потом перед сохранением.' };
+        const moved = moveTask(task, input.placement === 'day' ? input.date : task.date, input.placement, start, task.date < today);
+        const saved = { ...moved, title, sphereId: input.sphereId, skillId: input.skillId, energy: input.energy, durationMinutes: input.durationMinutes, isBigThree: input.placement === 'day' && input.isBigThree };
+        set({ tasks: state.tasks.map((item) => item.id === id ? saved : item) });
+        return { ok: true };
+      },
+
+      toggleBigThree: (id) => {
+        const state = get();
+        const task = state.tasks.find((item) => item.id === id);
+        if (!task) return;
+        const today = getTodayISO();
+        const date = isInQueue(task, today) ? today : task.date;
+        if (!task.isBigThree && (state.reflections[date] || date < today)) return state.showNotice('Этот день уже закрыт.');
+        if (!task.isBigThree && !hasPrioritySpace(state.tasks, date, id)) return state.showNotice(priorityError);
+        const next = task.isBigThree ? { ...task, isBigThree: false } : {
+          ...moveTask(task, date, 'day', task.date === date ? task.startTime : undefined, task.date < today), isBigThree: true,
+        };
+        set({ tasks: state.tasks.map((item) => item.id === id ? next : item) });
+      },
+
+      saveHabit: ({ title, sphereId, plan, active, skillId }, id) => {
+        const state = get();
+        if (!title.trim() || !state.spheres.some((sphere) => sphere.id === sphereId)) return { ok: false, error: 'Укажите название и сферу.' };
+        const error = habitPlanError(plan);
+        if (error) return { ok: false, error };
+        const current = state.habits.find((habit) => habit.id === id);
+        const linked = skillId === undefined ? current?.skillId : skillId;
+        const linkedSkill = state.skills.find((item) => item.id === linked && (item.id === current?.skillId || (!item.archived && item.sphereId === sphereId)));
+        if (skillId && !linkedSkill) return { ok: false, error: 'Выберите навык из этой сферы.' };
+        if (active && !hasHabitSpace(state.habits, id)) return { ok: false, error: habitSpaceError };
+        const date = getTodayISO();
+        const habit = current ?? { id: uid('habit'), title, sphereId, xpReward: 0, completedDates: [], minimumDates: [], windows: [] };
+        const cleanPlan = {
+          ...plan, identityStatement: plan.identityStatement.trim(), twoMinuteVersion: plan.twoMinuteVersion.trim(),
+          enjoyablePairing: plan.enjoyablePairing.trim(), weekdays: [...new Set(plan.weekdays)],
+          cue: plan.cue.kind === 'anchor' ? { ...plan.cue, trigger: plan.cue.trigger.trim() } : { ...plan.cue, location: plan.cue.location.trim() },
+        };
+        const todayFilled = state.habits.filter((item) => item.id !== id && isHabitDue(item, date)).length >= MAX_ACTIVE_HABITS;
+        const start = state.reflections[date] || todayFilled ? addDaysISO(date, 1) : date;
+        const windows = active
+          ? (isHabitActive(habit) ? replaceHabitSchedule(habit, date, cleanPlan.weekdays) : openHabitWindow(habit, start, cleanPlan.weekdays))
+          : pauseHabitWindows(habit, date);
+        const saved = { ...habit, title: title.trim(), sphereId, skillId: linkedSkill?.id, plan: cleanPlan, windows };
+        set({ habits: current ? state.habits.map((habit) => habit.id === id ? saved : habit) : [...state.habits, saved] });
+        return { ok: true };
+      },
+
+      pauseHabit: (id) => set((state) => ({ habits: state.habits.map((habit) => habit.id === id ? { ...habit, windows: pauseHabitWindows(habit, getTodayISO()) } : habit) })),
+
+      recordHabit: (id, date, mark) => {
+        const state = get();
+        const habit = state.habits.find((item) => item.id === id);
+        if (!habit || !isDay(date) || date > getTodayISO() || !isHabitDue(habit, date) || getHabitMark(habit, date) === mark) return;
+        const sourceId = `habit:${id}:${date}`;
+        const creditedSkill = state.skills.find((skill) => skill.history.some((entry) => entry.sourceId === sourceId));
+        const prior = creditedSkill?.history.find((entry) => entry.sourceId === sourceId)?.xpGained ?? 0;
+        const availableSkill = habit.skillId ? state.skills.find((skill) => skill.id === habit.skillId) : undefined;
+        const target = creditedSkill ?? availableSkill ?? state.skills.find((skill) => !skill.archived && skill.sphereId === habit.sphereId);
+        const next = mark && target ? getHabitReward(habit, mark) : 0;
+        const skills = state.skills.map((skill) => {
+          if (skill.id !== target?.id) return skill;
+          const reset = prior ? applyXpToSkill(skill, -prior, habit.title, date, sourceId) : skill;
+          return next ? applyXpToSkill(reset, next, mark === 'minimum' ? `Привычка: ${habit.title} · 2 минуты` : `Привычка: ${habit.title}`, date, sourceId) : reset;
+        });
+        const delta = next - prior;
+        set({
+          skills,
+          profile: delta ? applyXpToProfile(state.profile, delta) : state.profile,
+          habits: state.habits.map((item) => item.id === id ? {
+            ...item,
+            completedDates: [...item.completedDates.filter((day) => day !== date), ...(mark === 'full' ? [date] : [])],
+            minimumDates: [...(item.minimumDates ?? []).filter((day) => day !== date), ...(mark === 'minimum' ? [date] : [])],
+          } : item),
+        });
+        if (delta > 0) get().showNotice(`+${delta} XP · ${habit.title}`, 'xp');
+      },
+
+      upsertCheckIn: (checkIn) => {
+        set((state) => {
+          const exists = state.checkIns.some((c) => c.date === checkIn.date);
+          const next = exists
+            ? state.checkIns.map((c) => (c.date === checkIn.date ? checkIn : c))
+            : [...state.checkIns, checkIn];
+          return { checkIns: next };
+        });
+      },
+
+      closeDay: (date, decisions, win, nextStep) => {
+        const state = get();
+        if (date !== getTodayISO() || state.reflections[date]) return { ok: false, error: 'Этот день уже закрыт или дата изменилась.' };
+        if (Object.values(decisions).includes('tomorrow') && !nextStep.trim()) return { ok: false, error: 'Запишите первый шаг на завтра.' };
+        const { tasks, reflection } = resolveDay(state.tasks, date, decisions, win, nextStep, new Date().toISOString());
+        set({ tasks, reflections: { ...state.reflections, [date]: reflection } });
+        return { ok: true };
+      },
+
+      editDayReflection: (date, win, nextStep) => set((state) => {
+        const reflection = state.reflections[date];
+        return reflection ? { reflections: { ...state.reflections, [date]: { ...reflection, win: win.trim().slice(0, 500), nextStep: nextStep.trim().slice(0, 240) } } } : state;
+      }),
+
+      updateWeeklyReview: (weekStart, patch) => {
+        set((state) => {
+          const current: WeeklyReviewData = state.weeklyReviews[weekStart] || {
+            weekStart,
+            wins: '',
+            imbalanceReason: '',
+            nextWeekFocus: '',
+          };
+          return {
+            weeklyReviews: {
+              ...state.weeklyReviews,
+              [weekStart]: {
+                ...current,
+                ...patch,
+                updatedAt: new Date().toISOString(),
+              },
+            },
+          };
+        });
+      },
+
+      resetToDemoData: () => {
+        const workspace = normalizeWorkspace({ ...createSeedData(), theme: get().theme, isDemo: true }, DATA_VERSION);
+        set({ ...workspace, activeFocusTaskId: null, activeScreen: 'dashboard' });
+      },
+
+      clearAllData: () => {
+        set({ ...createEmptyWorkspace(get().theme), activeFocusTaskId: null, activeScreen: 'dashboard' });
+      },
+
+      exportBackupJson: () => {
+        return JSON.stringify({ version: DATA_VERSION, exportedAt: new Date().toISOString(), ...selectWorkspace(get()) }, null, 2);
+      },
+
+      importBackupJson: (rawJson) => {
+        try {
+          const parsed = JSON.parse(rawJson);
+          const workspace = normalizeWorkspace(parsed, parsed?.version ?? 0);
+          set({ ...workspace, activeFocusTaskId: null, activeScreen: 'dashboard' });
+          return { ok: true };
+        } catch (error) {
+          return { ok: false, error: error instanceof SyntaxError ? 'Не удалось прочитать JSON. Данные не изменены.' : error instanceof Error ? error.message : 'Данные не изменены.' };
+        }
+      },
+    }),
+    {
+      name: STORAGE_KEY,
+      version: DATA_VERSION,
+      storage: createJSONStorage(() => localStorage),
+      migrate: normalizeWorkspace,
+      partialize: selectWorkspace,
+    },
+  ),
+);

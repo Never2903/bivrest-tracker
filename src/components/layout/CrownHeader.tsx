@@ -1,0 +1,47 @@
+import { Search, Settings2, Sparkles } from 'lucide-react';
+import { useApexStore } from '../../store/useApexStore';
+import type { ScreenId } from '../../types/apex';
+import { Star } from '../skills/CrownVisuals';
+import { NAV_ITEMS } from './navigation';
+
+interface CrownHeaderProps {
+  active: ScreenId;
+  onNavigate: (screen: ScreenId) => void;
+}
+
+export function CrownHeader({ active, onNavigate }: CrownHeaderProps) {
+  const openCommands = useApexStore((state) => state.setCommandPaletteOpen);
+  const openSettings = useApexStore((state) => state.setSettingsOpen);
+  const openAssistant = useApexStore((state) => state.openAssistant);
+  const demo = useApexStore((state) => state.isDemo);
+
+  return (
+    <header className="atlas-header">
+      <a className="atlas-skip" href="#workspace-content">К содержимому</a>
+      <div className="atlas-header-inner">
+        <button type="button" className="atlas-brand" onClick={() => onNavigate('dashboard')} aria-label="Крона — сегодня">
+          <Star />
+          <span><strong>Крона</strong><small>Личный атлас</small></span>
+        </button>
+        <nav className="atlas-nav" aria-label="Основные разделы">
+          {NAV_ITEMS.map(({ id, title, icon: Icon }) => (
+            <button key={id} type="button" aria-current={id === active ? 'page' : undefined} onClick={() => onNavigate(id)}>
+              <Icon size={19} strokeWidth={1.65} aria-hidden="true" />
+              <span>{title}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="atlas-header-actions">
+          {demo && <span className="atlas-demo badge" title="Демонстрационные данные">Демо</span>}
+          <button type="button" className="atlas-assistant action action-violet" aria-label="Помощник GPT" title="Помощник GPT" onClick={() => openAssistant()}>
+            <Sparkles size={17} aria-hidden="true" /><span>GPT</span>
+          </button>
+          <button type="button" className="atlas-command action" aria-label="Поиск и команды" title="Поиск и команды · Ctrl K" onClick={() => openCommands(true)}>
+            <Search size={16} aria-hidden="true" /><kbd aria-hidden="true">Ctrl K</kbd>
+          </button>
+          <button type="button" className="action-icon" aria-label="Настройки и данные" title="Настройки и данные" onClick={() => openSettings(true)}><Settings2 size={18} strokeWidth={1.7} aria-hidden="true" /></button>
+        </div>
+      </div>
+    </header>
+  );
+}
