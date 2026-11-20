@@ -4,20 +4,33 @@ export interface Point { x: number; y: number }
 export interface Space { width: number; height: number }
 export interface FiberShape { from: Point; to: Point; path: string; threads: string[] }
 
-export const OVERVIEW_SPACE: Space = { width: 1536, height: 960 };
-export const MOBILE_OVERVIEW_SPACE: Space = { width: 400, height: 640 };
 export const WORLD_SPACE: Space = { width: 1120, height: 960 };
 export const MOBILE_WORLD_SPACE: Space = { width: 400, height: 520 };
 export const LEVEL_SPACE: Space = { width: 990, height: 570 };
 export const MOBILE_LEVEL_SPACE: Space = { width: 400, height: 305 };
 
-export const OVERVIEW_ROOTS = { desktop: { x: 347, y: 763 }, mobile: { x: 200, y: 494 } };
+const overviewLayouts = {
+  wide: { space: { width: 1536, height: 960 }, root: { x: 347, y: 763 }, rootSize: 375, worldSize: 213 },
+  compact: { space: { width: 400, height: 640 }, root: { x: 200, y: 494 }, rootSize: 172, worldSize: 130 },
+};
+
+export function getOverviewLayout(compact: boolean) {
+  return compact ? overviewLayouts.compact : overviewLayouts.wide;
+}
+
+interface OverviewRoute {
+  from: Point;
+  to: Point;
+  first: [number, number, number, number, number, number];
+  last: [number, number, number, number];
+  spread: number;
+}
 
 interface OverviewAnchor {
   center: Point;
   origin: Point;
   entries: Point[];
-  spine: FiberShape;
+  route: OverviewRoute;
 }
 
 const point = (x: number, y: number): Point => ({ x, y });
@@ -38,17 +51,17 @@ const DESKTOP_ANCHORS: Record<WorldId, OverviewAnchor> = {
   midgard: {
     center: point(379, 363), origin: point(378, 349),
     entries: [point(143, 344), point(175, 280), point(216, 214), point(274, 164), point(386, 103), point(452, 181), point(530, 193), point(585, 270), point(605, 338), point(488, 273)],
-    spine: trunk(point(421, 688), point(380, 447), [[462, 651, 477, 584, 448, 530], [426, 487, 387, 491, 380, 447]], 25),
+    route: { from: point(421, 688), to: point(380, 447), first: [462, 651, 477, 584, 448, 530], last: [426, 487, 387, 491], spread: 25 },
   },
   asgard: {
     center: point(916, 296), origin: point(914, 276),
     entries: [point(674, 211), point(715, 248), point(733, 141), point(794, 111), point(848, 85), point(945, 32), point(1000, 125), point(1080, 101), point(1143, 186), point(1140, 246), point(1067, 165), point(851, 151)],
-    spine: trunk(point(422, 694), point(850, 349), [[489, 684, 474, 567, 560, 493], [669, 393, 812, 464, 850, 349]], 27),
+    route: { from: point(422, 694), to: point(850, 349), first: [489, 684, 474, 567, 560, 493], last: [669, 393, 812, 464], spread: 27 },
   },
   alfheim: {
     center: point(1018, 535), origin: point(1040, 512),
     entries: [point(1118, 391), point(1174, 359), point(1236, 363), point(1276, 299), point(1311, 356), point(1373, 402), point(1460, 452), point(1415, 501), point(1350, 541), point(1314, 602), point(1232, 629)],
-    spine: trunk(point(423, 688), point(936, 539), [[532, 659, 545, 578, 680, 556], [780, 537, 873, 617, 936, 539]], 33),
+    route: { from: point(423, 688), to: point(936, 539), first: [532, 659, 545, 578, 680, 556], last: [780, 537, 873, 617], spread: 33 },
   },
 };
 
@@ -56,22 +69,43 @@ const MOBILE_ANCHORS: Record<WorldId, OverviewAnchor> = {
   midgard: {
     center: point(91, 283), origin: point(89, 273),
     entries: [point(24, 186), point(53, 160), point(85, 139), point(113, 151), point(146, 176), point(159, 203), point(33, 220), point(39, 257), point(64, 204), point(121, 200)],
-    spine: trunk(point(159, 438), point(100, 339), [[144, 416, 109, 419, 110, 388], [109, 365, 93, 367, 100, 339]], 9),
+    route: { from: point(159, 438), to: point(100, 339), first: [144, 416, 109, 419, 110, 388], last: [109, 365, 93, 367], spread: 9 },
   },
   asgard: {
     center: point(235, 142), origin: point(236, 136),
     entries: [point(157, 99), point(168, 67), point(195, 43), point(226, 28), point(260, 38), point(292, 50), point(320, 76), point(324, 115), point(272, 74), point(204, 79), point(180, 112), point(301, 122)],
-    spine: trunk(point(211, 429), point(234, 192), [[218, 370, 188, 323, 222, 275], [260, 221, 233, 217, 234, 192]], 12),
+    route: { from: point(211, 429), to: point(234, 192), first: [218, 370, 188, 323, 222, 275], last: [260, 221, 233, 217], spread: 12 },
   },
   alfheim: {
     center: point(306, 331), origin: point(309, 319),
     entries: [point(253, 246), point(274, 221), point(304, 209), point(337, 216), point(366, 237), point(383, 270), point(379, 303), point(359, 323), point(345, 275), point(284, 259), point(321, 250)],
-    spine: trunk(point(241, 444), point(273, 368), [[260, 425, 277, 439, 289, 415], [307, 385, 275, 392, 273, 368]], 8),
+    route: { from: point(241, 444), to: point(273, 368), first: [260, 425, 277, 439, 289, 415], last: [307, 385, 275, 392], spread: 8 },
   },
 };
 
 export function getOverviewAnchor(world: WorldId, narrow: boolean) {
   return (narrow ? MOBILE_ANCHORS : DESKTOP_ANCHORS)[world];
+}
+
+function ringContact(center: Point, guide: Point, radius: number) {
+  const dx = guide.x - center.x;
+  const dy = guide.y - center.y;
+  const scale = radius / Math.hypot(dx, dy);
+  return point(center.x + dx * scale, center.y + dy * scale);
+}
+
+export function getOverviewTrunk(world: WorldId, compact: boolean): FiberShape {
+  const { root, rootSize, worldSize } = getOverviewLayout(compact);
+  const { center, route } = getOverviewAnchor(world, compact);
+  // The WebP rings have a transparent margin. Overlap the lit rim slightly at both ends.
+  const from = ringContact(root, route.from, rootSize * .35);
+  const to = ringContact(center, route.to, worldSize * .36);
+  const [startX, startY, ...join] = route.first;
+  const [turnX, turnY, endX, endY] = route.last;
+  return trunk(from, to, [
+    [startX + from.x - route.from.x, startY + from.y - route.from.y, ...join],
+    [turnX, turnY, endX + to.x - route.to.x, endY + to.y - route.to.y, to.x, to.y],
+  ], route.spread);
 }
 
 export function fanStroke(origin: Point, destination: Point, index: number, narrow: boolean): FiberShape {

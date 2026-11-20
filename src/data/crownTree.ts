@@ -37,7 +37,7 @@ export interface CrownWorldEdit {
   branches: { id: string; title: string }[];
 }
 
-export type CrownLayout = Partial<Record<WorldId, CrownWorldEdit>>;
+export type CrownLayout = Partial<Record<WorldId, CrownWorldEdit & { hiddenNodes?: string[] }>>;
 
 export const CROWN_XP = 25;
 export const CROWN_BRANCH_LIMIT = 18;
@@ -127,7 +127,7 @@ export function skillCountLabel(count: number) {
 }
 
 const templates = CROWN_WORLDS.flatMap((world) => world.branches.flatMap((branch) => branch.leaves.map((leaf) => ({ world, branch, leaf }))));
-export const findCrownTemplate = (id: string | undefined) => templates.find(({ leaf }) => leaf.id === id);
+export const findCrownTemplate = (id: string | undefined) => id ? templates.find(({ leaf }) => leaf.id === id || leaf.existingId === id) : undefined;
 
 export function buildCrownWorlds(skills: Skill[], layout: CrownLayout): CrownWorld[] {
   const worlds = CROWN_WORLDS.map((world) => {
@@ -141,10 +141,11 @@ export function buildCrownWorlds(skills: Skill[], layout: CrownLayout): CrownWor
   const used = new Set<string>();
   const byId = new Map(skills.map((skill) => [skill.id, skill]));
   const byNode = new Map(skills.filter((skill) => skill.crownNodeId).map((skill) => [skill.crownNodeId, skill]));
-  const exact = templates.map(({ leaf }) => byNode.get(leaf.id) ?? byId.get(leaf.id) ?? (leaf.existingId ? byId.get(leaf.existingId) : undefined));
+  const visibleTemplates = templates.filter(({ world, leaf }) => !layout[world.id]?.hiddenNodes?.includes(leaf.id));
+  const exact = visibleTemplates.map(({ leaf }) => byNode.get(leaf.id) ?? byId.get(leaf.id) ?? (leaf.existingId ? byId.get(leaf.existingId) : undefined));
   const reserved = new Set(exact.map((skill) => skill?.id));
 
-  templates.forEach(({ world, branch, leaf }, index) => {
+  visibleTemplates.forEach(({ world, branch, leaf }, index) => {
     const match = exact[index] ?? skills.find((skill) => !reserved.has(skill.id) && !used.has(skill.id) && skill.crownBranchId === undefined
       && !skill.crownNodeId && skill.sphereId === (leaf.sphereId ?? world.sphereId) && skill.name.toLocaleLowerCase('ru') === leaf.title.toLocaleLowerCase('ru'));
     const skill = match && !used.has(match.id) ? match : undefined;

@@ -10,7 +10,8 @@ import { EnglishActivityCard } from './EnglishActivityCard';
 import { HabitTodayList } from '../habits/HabitTodayList';
 import { ConsistencyPanel } from '../habits/ConsistencyPanel';
 import { ShutdownDialog } from './ShutdownDialog';
-import { BalanceRadarChart, DayAllocationBar } from './BalanceCards';
+import { DayAllocationBar } from './BalanceCards';
+import { BivrestTracker } from './BivrestTracker';
 import { ProfileLevelCard } from './ProfileLevelCard';
 import { AtlasHero, AtlasReadout } from '../layout/AtlasHero';
 import { art } from '../skills/CrownVisuals';
@@ -67,7 +68,7 @@ export function CommandCenter() {
         <header className="atlas-block-heading"><h2 id="balance-heading">Прогресс и баланс</h2><p>Время, цели и личные достижения</p></header>
         <ProfileLevelCard today={today} />
         <DayAllocationBar today={today} />
-        <BalanceRadarChart today={today} />
+        <BivrestTracker today={today} />
       </section>
 
       <details className="disclosure apex-card px-4 sm:px-5">

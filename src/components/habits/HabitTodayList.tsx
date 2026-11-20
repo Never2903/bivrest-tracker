@@ -1,14 +1,7 @@
 import { Check, CornerDownRight, Leaf, RotateCcw } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
-import type { Habit } from '../../types/apex';
-import { EFFORT_LABELS, getHabitTodayState, isHabitDue } from '../../utils/behavior';
+import { EFFORT_LABELS, formatHabitCue, getHabitTodayState, isHabitDue } from '../../utils/behavior';
 import { getHabitReward } from '../../utils/progress';
-
-const cueText = (habit: Habit) => {
-  const cue = habit.plan?.cue;
-  if (!cue) return '';
-  return cue.kind === 'anchor' ? `После ${cue.trigger.toLowerCase()}` : `${cue.time} · ${cue.location}`;
-};
 
 export function HabitTodayList({ today, standalone = false }: { today: string; standalone?: boolean }) {
   const habits = useApexStore((state) => state.habits);
@@ -42,7 +35,7 @@ export function HabitTodayList({ today, standalone = false }: { today: string; s
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <h3 className="row-title">{habit.title}</h3>
-                  <p className="secondary tabular mt-0.5 break-words text-xs">{cueText(habit)} · {plan.expectedMinutes} мин · {EFFORT_LABELS[plan.energy].toLowerCase()} нагрузка</p>
+                  <p className="secondary tabular mt-0.5 break-words text-xs">{formatHabitCue(plan.cue)} · {plan.expectedMinutes} мин · {EFFORT_LABELS[plan.energy].toLowerCase()} нагрузка</p>
                 </div>
                 {recovering && <span className="badge">Возврат</span>}
                 {marked && <span className="badge badge-done"><Check size={12} aria-hidden="true" />{status === 'full' ? 'Полностью' : '2 минуты'}</span>}

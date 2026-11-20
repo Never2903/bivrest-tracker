@@ -10,6 +10,7 @@ export interface WorkspaceData {
   spheres: LifeSphere[];
   skills: Skill[];
   crownLayout: CrownLayout;
+  detachedSkillXp: Record<string, number>;
   tasks: TaskBlock[];
   habits: Habit[];
   checkIns: DailyCheckIn[];
@@ -27,6 +28,7 @@ export function createEmptyWorkspace(theme: Theme = 'dark'): WorkspaceData {
     spheres: DEFAULT_SPHERES,
     skills: createEmptySkills(),
     crownLayout: {},
+    detachedSkillXp: {},
     tasks: [], habits: [], checkIns: [], profile: emptyProfile(), weeklyReviews: {}, reflections: {}, theme, isDemo: false,
   };
 }
@@ -37,6 +39,8 @@ const isAmount = (value: unknown): value is number => typeof value === 'number' 
 const isScale = (value: unknown): value is number => isAmount(value) && value >= 1 && value <= 10;
 const normalizeDates = (value: unknown): string[] => Array.isArray(value) ? [...new Set(value.filter(isDay))] : [];
 const textValue = (value: unknown) => isText(value) ? value.trim() : '';
+
+export const isActivityXpSource = (sourceId: string) => sourceId.startsWith('task:') || sourceId.startsWith('habit:');
 
 function normalizeCrownLayout(raw: unknown): CrownLayout {
   if (!isRecord(raw)) return {};
@@ -58,7 +62,14 @@ function normalizeCrownLayout(raw: unknown): CrownLayout {
       branches.push({ id: item.id, title });
     }
     for (const [id, title] of builtIns) if (!seen.has(id)) branches.push({ id, title });
-    result[world.id] = { title: textValue(saved.title).slice(0, 36) || world.title, subtitle: textValue(saved.subtitle).slice(0, 90) || world.subtitle, branches };
+    const hiddenIds = new Set(Array.isArray(saved.hiddenNodes) ? saved.hiddenNodes : []);
+    const hiddenNodes = world.branches.flatMap((branch) => branch.leaves.map((leaf) => leaf.id)).filter((id) => hiddenIds.has(id));
+    result[world.id] = {
+      title: textValue(saved.title).slice(0, 36) || world.title,
+      subtitle: textValue(saved.subtitle).slice(0, 90) || world.subtitle,
+      branches,
+      ...(hiddenNodes.length ? { hiddenNodes } : {}),
+    };
   }
   return result;
 }
@@ -71,10 +82,12 @@ function normalizePlan(value: unknown): HabitPlan | undefined {
   const plan: HabitPlan = {
     identityStatement: textValue(value.identityStatement),
     cue: cue.kind === 'time' ? { kind: 'time', time: textValue(cue.time), location: textValue(cue.location) } : { kind: 'anchor', trigger: textValue(cue.trigger) },
+    action: textValue(value.action).slice(0, 160) || undefined,
     twoMinuteVersion: textValue(value.twoMinuteVersion),
     expectedMinutes: isAmount(value.expectedMinutes) ? value.expectedMinutes : 0,
     energy: isEffort(value.energy) ? value.energy : 'low',
     enjoyablePairing: textValue(value.enjoyablePairing),
+    reward: textValue(value.reward).slice(0, 140) || undefined,
     weekdays: Array.isArray(selectedDays) ? ALL_DAYS.filter((day) => selectedDays.includes(day)) : [],
   };
   return habitPlanError(plan) ? undefined : plan;
@@ -109,6 +122,8 @@ export function normalizeWorkspace(raw: unknown, version: number): WorkspaceData
     if (!skills.some((skill) => skill.id === 'skill-english' || skill.sphereId === ENGLISH_SPHERE.id)) skills = [...skills, createEnglishSkill()];
   }
   const crownLayout = normalizeCrownLayout(raw.crownLayout);
+  const detachedSkillXp = Object.fromEntries(Object.entries(isRecord(raw.detachedSkillXp) ? raw.detachedSkillXp : {})
+    .flatMap(([sourceId, xp]) => isActivityXpSource(sourceId) && isAmount(xp) ? [[sourceId, xp] as const] : []));
   const branchIds = new Set(CROWN_WORLDS.flatMap((world) => (crownLayout[world.id]?.branches ?? world.branches).map((branch) => branch.id)));
   const usedNodes = new Set<string>();
   skills = skills.map((skill) => {
@@ -149,7 +164,7 @@ export function normalizeWorkspace(raw: unknown, version: number): WorkspaceData
   });
 
   return {
-    spheres, skills, crownLayout, profile, weeklyReviews, reflections,
+    spheres, skills, crownLayout, detachedSkillXp, profile, weeklyReviews, reflections,
     theme: raw.theme === 'light' || raw.theme === 'glass' || raw.theme === 'system' ? raw.theme : 'dark',
     isDemo: typeof raw.isDemo === 'boolean' ? raw.isDemo : version < 3 && profile.name === 'Артем Ковалев' && habits.some((habit) => habit.id === 'habit-wakeup'),
     habits: normalizedHabits,
@@ -167,6 +182,6 @@ export function normalizeWorkspace(raw: unknown, version: number): WorkspaceData
 }
 
 export function selectWorkspace(state: WorkspaceData): WorkspaceData {
-  const { spheres, skills, crownLayout, tasks, habits, checkIns, profile, weeklyReviews, reflections, theme, isDemo } = state;
-  return { spheres, skills, crownLayout, tasks, habits, checkIns, profile, weeklyReviews, reflections, theme, isDemo };
+  const { spheres, skills, crownLayout, detachedSkillXp, tasks, habits, checkIns, profile, weeklyReviews, reflections, theme, isDemo } = state;
+  return { spheres, skills, crownLayout, detachedSkillXp, tasks, habits, checkIns, profile, weeklyReviews, reflections, theme, isDemo };
 }

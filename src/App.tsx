@@ -1,7 +1,6 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { motion, MotionConfig } from 'framer-motion';
 import { CommandCenter } from './components/dashboard/CommandCenter';
-import { HabitsEnergyTracker } from './components/habits/HabitsEnergyTracker';
 import { CommandPalette } from './components/layout/CommandPalette';
 import { SettingsModal } from './components/layout/SettingsModal';
 import { AssistantDialog } from './components/layout/AssistantDialog';
@@ -17,6 +16,7 @@ import { useTheme } from './utils/theme';
 import './components/skills/crown.css';
 
 const CrownTree = lazy(() => import('./components/skills/CrownTree').then(({ CrownTree }) => ({ default: CrownTree })));
+const HabitsEnergyTracker = lazy(() => import('./components/habits/HabitsEnergyTracker').then(({ HabitsEnergyTracker }) => ({ default: HabitsEnergyTracker })));
 
 export const App: React.FC = () => {
   const activeScreen = useApexStore((s) => s.activeScreen);
@@ -28,7 +28,25 @@ export const App: React.FC = () => {
   useTheme(theme);
 
   useEffect(() => {
-    window.scrollTo(0, 0);
+    function openLinkedScreen() {
+      if (window.location.hash === '#gjallarhorn') setActiveScreen('habits');
+      if (window.location.hash === '#bivrest-tracker') setActiveScreen('dashboard');
+    }
+    openLinkedScreen();
+    window.addEventListener('hashchange', openLinkedScreen);
+    return () => window.removeEventListener('hashchange', openLinkedScreen);
+  }, [setActiveScreen]);
+
+  useEffect(() => {
+    const tracker = activeScreen === 'dashboard' && window.location.hash === '#bivrest-tracker'
+      ? document.getElementById('bivrest-tracker')
+      : null;
+    if (!tracker) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => tracker.scrollIntoView({ block: 'start', behavior: 'instant' }));
+    return () => window.cancelAnimationFrame(frame);
   }, [activeScreen]);
 
   // Global keyboard shortcuts: Cmd/Ctrl + K (works on any layout via e.code === 'KeyK') and 1..5
@@ -59,8 +77,8 @@ export const App: React.FC = () => {
   }, [isCommandPaletteOpen, setCommandPaletteOpen, setActiveScreen]);
 
   function navigate(screen: ScreenId) {
-    if (screen === 'skills' && activeScreen === 'skills') {
-      setMapVisit((visit) => visit + 1);
+    if (screen === activeScreen && (screen === 'skills' || screen === 'dashboard')) {
+      if (screen === 'skills') setMapVisit((visit) => visit + 1);
       window.scrollTo(0, 0);
     }
     setActiveScreen(screen);
@@ -84,7 +102,11 @@ export const App: React.FC = () => {
             >
               {activeScreen === 'dashboard' && <CommandCenter />}
               {activeScreen === 'timeline' && <DailyTimeline />}
-              {activeScreen === 'habits' && <HabitsEnergyTracker />}
+              {activeScreen === 'habits' && (
+                <Suspense fallback={<p role="status" className="secondary text-sm">Открываем привычки…</p>}>
+                  <HabitsEnergyTracker />
+                </Suspense>
+              )}
               {activeScreen === 'review' && <WeeklyReview />}
             </motion.div>
           </main>

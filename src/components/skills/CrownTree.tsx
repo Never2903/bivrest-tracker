@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowLeft, ChevronLeft, ChevronRight, Grid2X2, Leaf, Pencil, Plus, Sparkles } from 'lucide-react';
 import {
   buildCrownWorlds, countCrownLeaves, CROWN_BRANCHES_PER_PAGE, CROWN_SKILLS_PER_PAGE, CROWN_XP, crownPrerequisite, findCrownNode, findCrownSkill, getCrownSkillSphere, skillCountLabel,
@@ -16,11 +17,18 @@ import { CrownInsightCard, CrownSkillDetail } from './CrownDetail';
 import { CrownWorldEditor } from './CrownWorldEditor';
 import { SkillEditor } from './SkillEditor';
 import { crownTone, Star } from './CrownVisuals';
+import { useSkillLevelUp } from './SkillLevelUp';
+
+function getResponsiveLayout(width: number, height: number) {
+  const narrow = width < 850;
+  return { narrow, compactOverview: narrow && (width < 560 || height >= width) };
+}
 
 export function CrownTree() {
   const host = useRef<HTMLElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const [narrow, setNarrow] = useState(() => window.innerWidth < 850);
+  const reducedMotion = useReducedMotion();
+  const [{ narrow, compactOverview }, setResponsiveLayout] = useState(() => getResponsiveLayout(window.innerWidth, window.innerHeight));
   const [worldId, setWorldId] = useState<WorldId | null>(null);
   const [branchId, setBranchId] = useState<string | null>(null);
   const [branchOnEntrance, setBranchOnEntrance] = useState(true);
@@ -38,6 +46,7 @@ export function CrownTree() {
   const today = useToday();
 
   const skills = useApexStore((state) => state.skills);
+  const levelUps = useApexStore((state) => state.skillLevelUps);
   const layout = useApexStore((state) => state.crownLayout);
   const spheres = useApexStore((state) => state.spheres);
   const habits = useApexStore((state) => state.habits);
@@ -61,22 +70,35 @@ export function CrownTree() {
   const habit = skill ? habits.find((item) => item.skillId === skill.id) : undefined;
   const view = library ? 'library' : isDetail && leaf ? 'detail' : world ? 'world' : 'overview';
   const headingKey = view === 'world' ? world?.id : view === 'detail' ? leaf?.id : view;
+  const animationsVisible = !dialog && !editor && !worldEditor;
+  const overviewLevelUp = useSkillLevelUp('overview', animationsVisible && view === 'overview' ? levelUps[0] : undefined);
+  const worldLevelUp = useSkillLevelUp('world', animationsVisible && view === 'world'
+    ? levelUps.find((event) => findCrownNode(worlds, event.skillId)?.world.id === world?.id) : undefined);
+  const detailLevelUp = useSkillLevelUp('detail', animationsVisible && view === 'detail'
+    ? levelUps.find((event) => event.skillId === skill?.id) : undefined);
 
   useLayoutEffect(() => {
     const element = host.current;
     if (!element) return;
-    const measure = (width: number) => setNarrow(width < 850);
-    measure(element.clientWidth);
-    const observer = new ResizeObserver(([entry]) => measure(entry.contentRect.width));
+    const measure = () => {
+      const next = getResponsiveLayout(element.clientWidth, window.innerHeight);
+      setResponsiveLayout((current) => current.narrow === next.narrow && current.compactOverview === next.compactOverview ? current : next);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(element);
-    return () => observer.disconnect();
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
   }, []);
 
   useLayoutEffect(() => {
     if (!shouldFocus.current) return;
     shouldFocus.current = false;
     window.scrollTo(0, 0);
-    const heading = titleRef.current ?? host.current?.querySelector<HTMLElement>('main h1');
+    const heading = view === 'overview' ? host.current?.querySelector<HTMLElement>('.crown-overview h1') : titleRef.current;
     heading?.focus({ preventScroll: true });
   }, [view, headingKey]);
 
@@ -161,8 +183,9 @@ export function CrownTree() {
     if (!target) return;
     logPractice(target.id, CROWN_XP, `Сессия: ${node.title}`, today);
     const current = useApexStore.getState().skills.find((item) => item.id === target.id);
-    setFeedback((previous) => ({ id: previous.id + 1, text: current && current.level > target.level ? `+${CROWN_XP} XP · Уровень ${current.level}` : `+${CROWN_XP} XP · Сессия записана` }));
-    setEnergyBurst((previous) => previous + 1);
+    const leveled = current && current.level > target.level;
+    setFeedback((previous) => leveled ? { id: 0, text: '' } : { id: previous.id + 1, text: `+${CROWN_XP} XP · Сессия записана` });
+    setEnergyBurst((previous) => leveled ? 0 : previous + 1);
   }
 
   function editSelected() {
@@ -191,6 +214,19 @@ export function CrownTree() {
     setDetail(view === 'detail');
   }
 
+  function afterDelete() {
+    setEditor(null);
+    if (world && !library) {
+      const current = useApexStore.getState();
+      const updatedWorld = buildCrownWorlds(current.skills, current.crownLayout).find((item) => item.id === world.id);
+      revealWorld(world.id, updatedWorld?.branches.find((item) => item.id === branch?.id));
+      setFeedback({ id: 0, text: '' });
+      setEnergyBurst(0);
+    }
+    requestAnimationFrame(() => titleRef.current?.focus({ preventScroll: true }));
+    notify('Навык удалён');
+  }
+
   const skillSphere = world && leaf ? skill?.sphereId ?? getCrownSkillSphere(world, leaf, spheres) : undefined;
   const draft: SkillDraft | undefined = leaf && skillSphere ? {
     id: skill?.id ?? leaf.existingId ?? leaf.id, sphereId: skillSphere, name: skill?.name ?? leaf.title, description: leaf.description, icon: skill?.icon ?? 'Sparkles',
@@ -202,16 +238,22 @@ export function CrownTree() {
       <main className="crown-main" id="workspace-content" tabIndex={-1}>
         {(view === 'overview' || view === 'world') && <div className="crown-library-shortcut crown-workspace-actions">
           <button type="button" className="action action-small" onClick={revealLibrary} aria-label="Мои навыки"><Grid2X2 size={15} aria-hidden="true" /><span>Мои навыки</span></button>
-          <button type="button" className="action action-small action-violet" onClick={() => setEditor({ branchId: branch?.id ?? world?.branches[0]?.id })} aria-label="Добавить навык"><Plus size={16} aria-hidden="true" /><span>Навык</span></button>
+          {!branch && <button type="button" className="action action-small action-violet" onClick={() => setEditor({ branchId: world?.branches[0]?.id })} aria-label="Добавить навык"><Plus size={16} aria-hidden="true" /><span>Навык</span></button>}
         </div>}
-        {view === 'overview' && <CrownOverview narrow={narrow} worlds={worlds} onWorld={revealWorld} onLibrary={revealLibrary} />}
-        {view === 'library' && (
-          <section className="crown-library">
-            <button type="button" className="crown-back" onClick={revealOverview}><ArrowLeft size={18} aria-hidden="true" /> Иггдрасиль</button>
-            <h1 tabIndex={-1} ref={titleRef}>Мои навыки</h1>
-            <SkillMatrix worlds={worlds} onCreate={() => setEditor({})} onEdit={(target) => setEditor({ target })} />
-          </section>
-        )}
+        {view === 'overview' && <CrownOverview compact={compactOverview} worlds={worlds} levelUp={overviewLevelUp} onWorld={revealWorld} onLibrary={revealLibrary} />}
+        <AnimatePresence initial={false} mode="popLayout">
+          {view === 'library' && (
+            <motion.section key="library" className="crown-library"
+              initial={reducedMotion ? false : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: reducedMotion ? 0 : 8, pointerEvents: 'none' }}
+              transition={{ duration: reducedMotion ? 0 : .24, ease: [.16, 1, .3, 1] }}>
+              <Star className="library-heading-star" />
+              <button type="button" className="crown-back" onClick={revealOverview}><ArrowLeft size={18} aria-hidden="true" /> Иггдрасиль</button>
+              <h1 tabIndex={-1} ref={titleRef}>Мои навыки</h1>
+              <SkillMatrix worlds={worlds} animationsVisible={animationsVisible} onCreate={() => setEditor({})} onEdit={(target) => setEditor({ target })} />
+            </motion.section>
+          )}
+        </AnimatePresence>
         {view === 'world' && world && (
           <section className="crown-world-layout" data-world={world.id}>
             <div className="crown-world-scene">
@@ -220,9 +262,13 @@ export function CrownTree() {
                 <h1 ref={titleRef} tabIndex={-1}>{world.title}</h1>
                 <p className="crown-world-subtitle">{world.subtitle}</p>
                 <p className="crown-world-count">{world.id === 'midgard' ? <Leaf aria-hidden="true" /> : <Star />}{skillCountLabel(countCrownLeaves(world))}</p>
-                <button type="button" className="crown-world-edit action action-quiet action-small" onClick={() => setWorldEditor(true)}><Pencil size={14} aria-hidden="true" /> Редактировать мир</button>
+                <div className="crown-world-tools">
+                  {branch && <button type="button" className="action action-small action-violet" onClick={() => setEditor({ branchId: branch.id })}
+                    aria-label={`Добавить навык в ветвь «${branch.title}»`} title={branch.title}><Plus size={16} aria-hidden="true" /> Добавить в ветвь</button>}
+                  <button type="button" className="crown-world-edit action action-quiet action-small" onClick={() => setWorldEditor(true)}><Pencil size={14} aria-hidden="true" /> Редактировать мир</button>
+                </div>
               </header>
-              <CrownWorldMap key={`${world.id}-${currentBranchPage}`} narrow={narrow} world={world} worlds={worlds} branches={shownBranches} visibleLeaves={shownLeaves} expanded={branch} selected={leaf} entrance={branchOnEntrance} skills={skills}
+              <CrownWorldMap key={`${world.id}-${currentBranchPage}`} narrow={narrow} world={world} worlds={worlds} branches={shownBranches} visibleLeaves={shownLeaves} expanded={branch} selected={leaf} entrance={branchOnEntrance} skills={skills} levelUp={worldLevelUp}
                 onBranch={toggleBranch} onLeaf={selectLeaf} onRoot={() => revealWorld(world.id)} />
               {(branchPages > 1 || leafPages > 1) && <div className="crown-directory-pages">
                 {branchPages > 1 && <MapPages name="Ветви" page={currentBranchPage} count={branchPages} onChange={pageBranches} />}
@@ -230,7 +276,8 @@ export function CrownTree() {
               </div>}
             </div>
             <div className="crown-world-side">
-              <CrownInsightCard key={leaf?.id ?? 'empty'} world={world} leaf={leaf} skill={skill} prerequisite={requirement} onOpen={revealDetail} />
+              <CrownInsightCard key={leaf?.id ?? 'empty'} world={world} branch={branch} leaf={leaf} skill={skill} prerequisite={requirement}
+                levelUp={worldLevelUp?.skillId === skill?.id ? worldLevelUp : undefined} onOpen={revealDetail} />
               {leaf && <div className="crown-item-actions"><button type="button" className="action action-small" onClick={editSelected}><Pencil size={15} aria-hidden="true" /> Редактировать</button><button type="button" className="action action-small action-violet" onClick={analyzeSelected}><Sparkles size={15} aria-hidden="true" /> GPT</button></div>}
             </div>
           </section>
@@ -246,7 +293,7 @@ export function CrownTree() {
               <Star className="crown-detail-title-star" /><h1 ref={titleRef} tabIndex={-1}>{leaf.title}</h1><p>{leaf.description || 'Формат практики пока не задан.'}</p>
               <div className="crown-item-actions"><button type="button" className="action action-small" onClick={editSelected}><Pencil size={15} aria-hidden="true" /> Редактировать навык</button><button type="button" className="action action-small action-violet" onClick={analyzeSelected}><Sparkles size={15} aria-hidden="true" /> Разобрать с GPT</button></div>
             </header>
-            <CrownSkillDetail key={leaf.id} narrow={narrow} leaf={leaf} skill={skill} habit={habit} prerequisite={requirement} canOpenStats={Boolean(skill || draft)}
+            <CrownSkillDetail key={leaf.id} narrow={narrow} leaf={leaf} skill={skill} habit={habit} prerequisite={requirement} canOpenStats={Boolean(skill || draft)} levelUp={detailLevelUp}
               burst={feedback.id} message={feedback.text} onPlan={() => { if (!requirement && draft) setDialog('plan'); }}
               onComplete={() => practice(world, leaf)} onStats={() => setDialog('stats')} />
             {energyBurst > 0 && <div key={energyBurst} className="crown-practice-light" aria-hidden="true" />}
@@ -258,8 +305,10 @@ export function CrownTree() {
           defaultDurationMinutes={leaf.minutes} defaultDate={today} onClose={() => setDialog(null)}
           onCreated={(task) => setFeedback((previous) => ({ id: previous.id + 1, text: task.placement === 'backlog' ? 'Сессия добавлена на потом' : 'Сессия добавлена в расписание' }))} />
       )}
-      {statsSkill && <SkillDetailModal today={today} skill={statsSkill} readOnly={!skill || Boolean(requirement)} onClose={() => setDialog(null)} />}
+      {statsSkill && <SkillDetailModal today={today} skill={statsSkill} readOnly={!skill || Boolean(requirement)} onClose={() => setDialog(null)}
+        onEdit={() => { setDialog(null); editSelected(); }} />}
       {editor && <SkillEditor target={editor.target} defaultBranchId={editor.branchId} onClose={() => setEditor(null)} onSaved={afterSave}
+        onDeleted={afterDelete}
         onArchived={(archived) => { setEditor(null); revealLibrary(); notify(archived ? 'Навык в архиве. История сохранена.' : 'Навык восстановлен'); }} />}
       {worldEditor && world && <CrownWorldEditor world={world} onClose={() => setWorldEditor(false)} />}
     </section>

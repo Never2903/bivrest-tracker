@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { Check, History, Link2, Pencil, Plus, Sparkles, TrendingUp, Zap } from 'lucide-react';
 import { summarizeSkill } from '../../data/assistant';
 import { useApexStore } from '../../store/useApexStore';
@@ -7,6 +8,7 @@ import { formatFocus, sumFocusSeconds } from '../../utils/behavior';
 import { formatDayWithWeekday, formatShortRuDate, getLastNDays } from '../../utils/date';
 import { getSkillTierLabel, getSkillTrend, numberRu, progressPercent } from '../../utils/progress';
 import { Dialog } from '../ui/Dialog';
+import { LevelUpMark, levelUpMeterStyle, useSkillLevelUp } from './SkillLevelUp';
 
 export function SkillDetailModal({ skill, today, onClose, onEdit, readOnly = false }: { skill: Skill; today: string; onClose: () => void; onEdit?: () => void; readOnly?: boolean }) {
   const sphere = useApexStore((state) => state.spheres.find((item) => item.id === skill.sphereId));
@@ -15,6 +17,8 @@ export function SkillDetailModal({ skill, today, onClose, onEdit, readOnly = fal
   const toggleTask = useApexStore((state) => state.toggleTaskComplete);
   const log = useApexStore((state) => state.logSkillPractice);
   const openAssistant = useApexStore((state) => state.openAssistant);
+  const milestone = useApexStore((state) => state.skillLevelUps.find((event) => event.skillId === skill.id));
+  const levelUp = useSkillLevelUp('stats', milestone);
   const [text, setText] = useState('');
   const [points, setPoints] = useState(50);
   const [saved, setSaved] = useState('');
@@ -24,7 +28,8 @@ export function SkillDetailModal({ skill, today, onClose, onEdit, readOnly = fal
   const completed = related.filter((task) => task.isCompleted).length;
   const focus = sumFocusSeconds(related, new Set(getLastNDays(30, today)));
   const history = [...skill.history].reverse().sort((first, second) => second.date.localeCompare(first.date));
-  const percent = progressPercent(skill.currentXp, skill.xpToNextLevel);
+  const maxed = skill.level >= 100;
+  const percent = maxed ? 100 : progressPercent(skill.currentXp, skill.xpToNextLevel);
   const label = [sphere?.name, getSkillTierLabel(skill.level), `Уровень ${skill.level}`].filter(Boolean).join(' · ');
 
   function submit(event: FormEvent) {
@@ -42,12 +47,18 @@ export function SkillDetailModal({ skill, today, onClose, onEdit, readOnly = fal
           {onEdit && <button type="button" className="action action-small" onClick={onEdit}><Pencil size={15} aria-hidden="true" /> Редактировать навык</button>}
           <button type="button" className="action action-small action-violet" onClick={() => openAssistant(summarizeSkill(skill.name, skill.description, skill.practiceMinutes ?? 25, today, skill))}><Sparkles size={15} aria-hidden="true" /> Разобрать с GPT</button>
         </div>
-        <section className="inset p-4" aria-label="Прогресс уровня">
+        <section className="skill-stats-progress inset p-4" aria-label="Прогресс уровня">
+          {levelUp && <LevelUpMark key={levelUp.id} event={levelUp} />}
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="secondary">{skill.level >= 100 ? 'Максимальный уровень' : `Прогресс до уровня ${skill.level + 1}`}</span>
+            <span className="secondary">{maxed ? 'Максимальный уровень' : `Прогресс до уровня ${skill.level + 1}`}</span>
             <strong className="tabular">{numberRu.format(skill.currentXp)} / {numberRu.format(skill.xpToNextLevel)} XP</strong>
           </div>
-          <div className="skill-track mt-2" role="progressbar" aria-label="Прогресс навыка" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${percent}%`, backgroundColor: color }} /></div>
+          <div className="skill-track skill-level-meter mt-2" data-level-up={Boolean(levelUp)} role="progressbar" aria-label="Прогресс навыка"
+            aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-valuetext={maxed ? 'Максимальный уровень' : undefined}>
+            <span key={levelUp?.id} className="skill-level-meter-fill"
+              style={{ width: `${percent}%`, backgroundColor: color, ...(levelUp && levelUpMeterStyle(levelUp.fromRatio, percent / 100, maxed)) }} />
+          </div>
+          <span className="sr-only" role="status">{levelUp ? `Новый уровень ${levelUp.toLevel}` : ''}</span>
         </section>
         <SkillChart skill={skill} today={today} color={color} />
         <dl className="grid grid-cols-3 gap-2">
@@ -66,7 +77,10 @@ export function SkillDetailModal({ skill, today, onClose, onEdit, readOnly = fal
               </div>
               <button type="submit" className="action action-primary"><Plus size={16} aria-hidden="true" /> Начислить XP</button>
             </div>
-            {saved && <p className="success-text text-xs" role="status">{saved}</p>}
+            {saved && <div className="skill-stats-saved">
+              <p className="success-text text-xs" role="status">{saved}</p>
+              {levelUp && <LevelUpMark key={levelUp.id} event={levelUp} compact delay={110} />}
+            </div>}
           </form>
         </section>}
         <section className="apex-card p-4" aria-labelledby="skill-tasks-title">
@@ -96,6 +110,7 @@ export function SkillDetailModal({ skill, today, onClose, onEdit, readOnly = fal
 
 function SkillChart({ skill, today, color }: { skill: Skill; today: string; color: string }) {
   const id = useId();
+  const reducedMotion = useReducedMotion();
   const [period, setPeriod] = useState(30);
   const [hovered, setHovered] = useState<number | null>(null);
   const { total, points } = getSkillTrend(skill, period, today);
@@ -105,8 +120,18 @@ function SkillChart({ skill, today, color }: { skill: Skill; today: string; colo
   const pad = 12;
   const toX = (index: number) => pad + index * (width - pad * 2) / (points.length - 1);
   const toY = (value: number) => height - pad - value / max * (height - pad * 2);
-  const line = points.map((point, index) => `${toX(index)},${toY(point.accumulated)}`).join(' ');
+  // Both date ranges share the same vertices, including every daily point.
+  const intervals = (7 - 1) * (30 - 1);
+  const line = Array.from({ length: intervals + 1 }, (_, step) => {
+    const index = step * (points.length - 1) / intervals;
+    const left = Math.floor(index);
+    const first = points[left].accumulated;
+    const next = points[Math.min(left + 1, points.length - 1)].accumulated;
+    return `${toX(index).toFixed(2)},${toY(first + (next - first) * (index - left)).toFixed(2)}`;
+  }).join(' ');
   const current = hovered === null ? undefined : points[hovered];
+  const chartTransition = { duration: reducedMotion ? 0 : .43, ease: [.22, .7, .25, 1] as const };
+  const hasXP = total > 0;
   return (
     <section className="apex-card p-4" aria-labelledby={id}>
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -115,19 +140,22 @@ function SkillChart({ skill, today, color }: { skill: Skill; today: string; colo
           {[7, 30].map((days) => <button key={days} type="button" aria-pressed={period === days} onClick={() => { setPeriod(days); setHovered(null); }}>{days} дн.</button>)}
         </div>
       </div>
-      {total > 0 ? (
-        <>
-          <svg className="mx-auto mt-3 block w-full" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Накопленный прирост за период: ${total} XP`} onPointerLeave={() => setHovered(null)}>
-            <defs><linearGradient id={`${id}-fill`} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor={color} stopOpacity=".28" /><stop offset="100%" stopColor={color} stopOpacity="0" /></linearGradient></defs>
-            {[0, .25, .5, .75, 1].map((part) => <line key={part} x1={pad} x2={width - pad} y1={toY(part * max)} y2={toY(part * max)} stroke="var(--line)" strokeDasharray="4 3" />)}
-            <polygon points={`${pad},${toY(0)} ${line} ${width - pad},${toY(0)}`} fill={`url(#${id}-fill)`} />
-            <polyline points={line} fill="none" stroke={color} strokeWidth={2.6} strokeLinejoin="round" />
-            {current && hovered !== null && <circle cx={toX(hovered)} cy={toY(current.accumulated)} r={4} fill={color} />}
-            {points.map((point, index) => <rect key={point.date} x={Math.max(0, toX(index) - (width - pad * 2) / (points.length - 1) / 2)} y={0} width={(width - pad * 2) / (points.length - 1)} height={height} fill="transparent" onPointerEnter={() => setHovered(index)}><title>{formatShortRuDate(point.date)}: +{point.xp} XP</title></rect>)}
-          </svg>
-          <div className="secondary tabular flex justify-between gap-2 text-[11px]"><span>{formatShortRuDate(points[0].date)}</span><span>{current && `${formatShortRuDate(current.date)} · +${numberRu.format(current.xp)} XP`}</span><span>{formatShortRuDate(today)}</span></div>
-        </>
-      ) : <p className="inset secondary mt-3 px-3 py-5 text-center text-xs">За этот период нет начислений XP.</p>}
+      <div className="relative mt-3">
+        <svg className="mx-auto block w-full" viewBox={`0 0 ${width} ${height}`} role="img"
+          aria-label={hasXP ? `Накопленный прирост за период: ${total} XP` : 'За этот период нет начислений XP.'} onPointerLeave={() => setHovered(null)}>
+          <defs><linearGradient id={`${id}-fill`} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor={color} stopOpacity=".28" /><stop offset="100%" stopColor={color} stopOpacity="0" /></linearGradient></defs>
+          {[0, .25, .5, .75, 1].map((part) => <line key={part} x1={pad} x2={width - pad} y1={toY(part * max)} y2={toY(part * max)} stroke="var(--line)" strokeDasharray="4 3" />)}
+          <motion.polygon initial={false} animate={{ points: `${pad},${toY(0)} ${line} ${width - pad},${toY(0)}`, opacity: hasXP ? 1 : 0 }}
+            transition={chartTransition} fill={`url(#${id}-fill)`} />
+          <motion.polyline initial={false} animate={{ points: line, opacity: hasXP ? 1 : 0 }} transition={chartTransition}
+            fill="none" stroke={color} strokeWidth={2.6} strokeLinejoin="round" />
+          {hasXP && current && hovered !== null && <circle cx={toX(hovered)} cy={toY(current.accumulated)} r={4} fill={color} />}
+          {hasXP && points.map((point, index) => <rect key={point.date} x={Math.max(0, toX(index) - (width - pad * 2) / (points.length - 1) / 2)} y={0} width={(width - pad * 2) / (points.length - 1)} height={height} fill="transparent" onPointerEnter={() => setHovered(index)}><title>{formatShortRuDate(point.date)}: +{point.xp} XP</title></rect>)}
+        </svg>
+        <motion.p initial={false} animate={{ opacity: hasXP ? 0 : 1 }} transition={chartTransition} aria-hidden="true"
+          className="secondary pointer-events-none absolute inset-0 flex items-center justify-center px-3 text-center text-xs">За этот период нет начислений XP.</motion.p>
+      </div>
+      <div className="secondary tabular flex justify-between gap-2 text-[11px]"><span>{formatShortRuDate(points[0].date)}</span><span>{hasXP && current && `${formatShortRuDate(current.date)} · +${numberRu.format(current.xp)} XP`}</span><span>{formatShortRuDate(today)}</span></div>
     </section>
   );
 }

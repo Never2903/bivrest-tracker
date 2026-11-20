@@ -71,10 +71,12 @@ export type HabitCue =
 export interface HabitPlan {
   identityStatement: string;
   cue: HabitCue;
+  action?: string;
   twoMinuteVersion: string;
   expectedMinutes: number;
   energy: Effort;
   enjoyablePairing: string;
+  reward?: string;
   weekdays: number[];
 }
 

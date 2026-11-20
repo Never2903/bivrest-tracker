@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { createSeedData } from '../data/seedData';
-import { buildCrownWorlds, CROWN_BRANCH_LIMIT, CROWN_WORLDS, createsCrownCycle, crownPrerequisite, findCrownNode, findCrownSkill, findCrownTemplate, getCrownSkillSphere, type CrownWorldEdit, type WorldId } from '../data/crownTree';
+import { buildCrownWorlds, CROWN_BRANCH_LIMIT, CROWN_WORLDS, createsCrownCycle, crownPrerequisite, findCrownNode, findCrownSkill, findCrownTemplate, getCrownProgress, getCrownSkillSphere, type CrownWorldEdit, type WorldId } from '../data/crownTree';
 import type { AssistantSkillContext } from '../data/assistant';
 import {
   DailyCheckIn,
@@ -28,10 +28,21 @@ import {
   isHabitActive, isHabitDue, isInQueue, MAX_ACTIVE_HABITS, moveTask, openHabitWindow, pauseHabitWindows,
   replaceHabitSchedule, resolveDay, taskTimeError, type ActionResult,
 } from '../utils/behavior';
-import { createEmptyWorkspace, DATA_VERSION, normalizeWorkspace, selectWorkspace, STORAGE_KEY, type WorkspaceData } from './persistence';
+import { createEmptyWorkspace, DATA_VERSION, isActivityXpSource, normalizeWorkspace, selectWorkspace, STORAGE_KEY, type WorkspaceData } from './persistence';
 
 const priorityError = 'На этот день уже выбрано три приоритета. Снимите один, чтобы добавить другой.';
 const habitSpaceError = `Одновременно можно вести ${MAX_ACTIVE_HABITS} привычки. Приостановите одну или сохраните эту на потом.`;
+const recentLevelUpLimit = 12;
+
+export interface SkillLevelUp {
+  id: string;
+  skillId: string;
+  name: string;
+  fromLevel: number;
+  toLevel: number;
+  fromRatio: number;
+  toRatio: number;
+}
 
 function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -55,12 +66,19 @@ function resolveSkillTarget(state: WorkspaceData, target?: SkillTarget) {
   const worlds = buildCrownWorlds(state.skills, state.crownLayout);
   const node = findCrownNode(worlds, target?.nodeId ?? target?.skillId);
   const current = state.skills.find((item) => item.id === target?.skillId) ?? (node && findCrownSkill(node.leaf, state.skills));
-  const template = findCrownTemplate(current?.crownNodeId ?? node?.leaf.id);
+  const template = findCrownTemplate(current?.crownNodeId ?? node?.leaf.id ?? current?.id);
   const defaultSphere = node && getCrownSkillSphere(node.world, node.leaf, state.spheres);
   const skill = current ?? (node && defaultSphere ? createSkillRecord({
     id: node.leaf.existingId ?? node.leaf.id, name: node.leaf.title, sphereId: defaultSphere, description: node.leaf.description, icon: 'Sparkles',
   }) : undefined);
   return { worlds, node, current, template, skill };
+}
+
+function forgetDetachedXp(detached: WorkspaceData['detachedSkillXp'], sourceId: string) {
+  if (!(sourceId in detached)) return detached;
+  const remaining = { ...detached };
+  delete remaining[sourceId];
+  return remaining;
 }
 
 /** Применяет начисление XP к навыку (с переносом остатка XP при повышении уровня) */
@@ -127,6 +145,26 @@ function applyXpToSkill(
   return { ...skill, level, currentXp, xpToNextLevel, history: historyCopy };
 }
 
+function trackSkillProgress(state: ApexState, skills: Skill[]) {
+  const before = new Map(state.skills.map((skill) => [skill.id, skill]));
+  const after = new Map(skills.map((skill) => [skill.id, skill]));
+  const earned = skills.flatMap((skill): SkillLevelUp[] => {
+    const previous = before.get(skill.id);
+    if (!previous || skill.archived || skill.level <= previous.level) return [];
+    return [{
+      id: uid('skill-level'), skillId: skill.id, name: skill.name, fromLevel: previous.level, toLevel: skill.level,
+      fromRatio: getCrownProgress(previous).ratio,
+      toRatio: getCrownProgress(skill).ratio,
+    }];
+  });
+  const current = state.skillLevelUps.filter((event) => after.get(event.skillId)?.level === event.toLevel);
+  return {
+    skills,
+    skillLevelUps: earned.length || current.length !== state.skillLevelUps.length
+      ? [...earned, ...current].slice(0, recentLevelUpLimit) : state.skillLevelUps,
+  };
+}
+
 /** Применяет начисление XP к глобальному профилю */
 function applyXpToProfile(profile: UserProfile, xpDelta: number): UserProfile {
   if (xpDelta >= 0) {
@@ -163,6 +201,7 @@ export interface ApexState extends WorkspaceData {
   isSettingsOpen: boolean;
   assistant: { skill?: AssistantSkillContext } | null;
   notice: { id: string; text: string; kind: 'message' | 'xp' | 'level' } | null;
+  skillLevelUps: SkillLevelUp[];
 
   // Навигация и модалки
   setActiveScreen: (screen: ScreenId) => void;
@@ -185,6 +224,7 @@ export interface ApexState extends WorkspaceData {
   addSkill: (input: { name: string; sphereId: SphereId; description: string; icon?: string; id?: string }) => Skill;
   saveSkill: (input: SkillEdit, target?: SkillTarget) => { ok: true; skill: Skill } | { ok: false; error: string };
   setSkillArchived: (target: SkillTarget, archived: boolean) => ActionResult;
+  deleteSkill: (target: SkillTarget) => ActionResult;
   saveCrownWorld: (id: WorldId, edit: CrownWorldEdit) => ActionResult;
   logSkillPractice: (skillId: string, xpGained: number, source: string, date?: string) => void;
 
@@ -226,6 +266,7 @@ export const useApexStore = create<ApexState>()(
       isSettingsOpen: false,
       assistant: null,
       notice: null,
+      skillLevelUps: [],
 
       setActiveScreen: (screen) => set({ activeScreen: screen }),
       setActiveFocusTask: (taskId) => set({ activeFocusTaskId: taskId }),
@@ -300,7 +341,45 @@ export const useApexStore = create<ApexState>()(
         const { skill, current, node, template } = resolveSkillTarget(state, target);
         if (!skill) return { ok: false, error: 'Навык больше не найден.' };
         const saved = { ...skill, archived, crownNodeId: template?.leaf.id, practiceMinutes: skill.practiceMinutes ?? node?.leaf.minutes };
-        set({ skills: current ? state.skills.map((item) => item.id === current.id ? saved : item) : [...state.skills, saved] });
+        set({
+          skills: current ? state.skills.map((item) => item.id === current.id ? saved : item) : [...state.skills, saved],
+          skillLevelUps: archived ? state.skillLevelUps.filter((event) => event.skillId !== saved.id) : state.skillLevelUps,
+        });
+        return { ok: true };
+      },
+
+      deleteSkill: (target) => {
+        const state = get();
+        const { current, node, template } = resolveSkillTarget(state, target);
+        if (!current && !node) return { ok: false, error: 'Навык больше не найден.' };
+
+        // Older archives could be linked by name without storing the template ID.
+        const restoredNode = !template && current?.archived && current.crownBranchId === undefined
+          ? findCrownNode(buildCrownWorlds(state.skills.map((skill) => skill === current ? { ...skill, archived: false } : skill), state.crownLayout), current.id)
+          : undefined;
+        const builtIn = template ?? findCrownTemplate(restoredNode?.leaf.id);
+        const remaining = state.skills.filter((skill) => skill !== current);
+        const ids = new Set([current?.id, node?.leaf.id, builtIn?.leaf.id, builtIn?.leaf.existingId]
+          .filter((id): id is string => Boolean(id) && !remaining.some((skill) => skill.id === id)));
+        let crownLayout = state.crownLayout;
+        if (builtIn) {
+          const { world, leaf } = builtIn;
+          const saved = crownLayout[world.id] ?? { title: world.title, subtitle: world.subtitle, branches: world.branches.map(({ id, title }) => ({ id, title })) };
+          crownLayout = { ...crownLayout, [world.id]: { ...saved, hiddenNodes: [...new Set([...(saved.hiddenNodes ?? []), leaf.id])] } };
+        }
+
+        // The profile keeps credited XP until the original activity is unchecked.
+        const detachedSkillXp = { ...state.detachedSkillXp };
+        for (const { sourceId, xpGained } of current?.history ?? []) {
+          if (sourceId && isActivityXpSource(sourceId)) detachedSkillXp[sourceId] = xpGained;
+        }
+        set({
+          crownLayout, detachedSkillXp,
+          skills: remaining.map((skill) => skill.requiresNodeId && ids.has(skill.requiresNodeId) ? { ...skill, requiresNodeId: null } : skill),
+          tasks: state.tasks.map((task) => task.skillId && ids.has(task.skillId) ? { ...task, skillId: undefined } : task),
+          habits: state.habits.map((habit) => habit.skillId && ids.has(habit.skillId) ? { ...habit, skillId: undefined } : habit),
+          skillLevelUps: state.skillLevelUps.filter((event) => !ids.has(event.skillId)),
+        });
         return { ok: true };
       },
 
@@ -318,7 +397,7 @@ export const useApexStore = create<ApexState>()(
           || edit.branches.some((branch) => branch.id && !current.some((previous) => previous.id === branch.id))) return { ok: false, error: 'Укажите названия ветвей (до 40 символов). Можно иметь до 18 ветвей в мире.' };
         if (world.branches.some((branch) => !branchIds.has(branch.id))) return { ok: false, error: 'Существующие ветви можно переименовать, но не удалить.' };
         if (current.some((branch) => !branchIds.has(branch.id) && state.skills.some((skill) => skill.crownBranchId === branch.id))) return { ok: false, error: 'Сначала перенесите навыки из удаляемой ветви. Проверьте и архив.' };
-        set({ crownLayout: { ...state.crownLayout, [id]: { title, subtitle, branches } } });
+        set({ crownLayout: { ...state.crownLayout, [id]: { ...state.crownLayout[id], title, subtitle, branches } } });
         return { ok: true };
       },
 
@@ -340,7 +419,7 @@ export const useApexStore = create<ApexState>()(
         );
 
         set((s) => ({
-          skills: s.skills.map((sk) => (sk.id === skillId ? updatedSkill : sk)),
+          ...trackSkillProgress(s, s.skills.map((sk) => (sk.id === skillId ? updatedSkill : sk))),
           profile: applyXpToProfile(s.profile, amount),
         }));
 
@@ -380,6 +459,7 @@ export const useApexStore = create<ApexState>()(
       deleteTask: (id) => {
         set((state) => ({
           tasks: state.tasks.filter((t) => t.id !== id),
+          detachedSkillXp: forgetDetachedXp(state.detachedSkillXp, `task:${id}`),
           activeFocusTaskId: state.activeFocusTaskId === id ? null : state.activeFocusTaskId,
         }));
       },
@@ -396,14 +476,17 @@ export const useApexStore = create<ApexState>()(
           state.skills.find((sk) => sk.id === task.skillId) ||
           state.skills.find((sk) => !sk.archived && sk.sphereId === task.sphereId);
         const sourceId = `task:${task.id}`;
-        const priorReward = state.skills.flatMap((item) => item.history).find((entry) => entry.sourceId === sourceId)?.xpGained ?? (!skill && task.completedOn ? task.xpReward : 0);
+        const priorReward = state.skills.flatMap((item) => item.history).find((entry) => entry.sourceId === sourceId)?.xpGained
+          ?? state.detachedSkillXp[sourceId] ?? (!skill && task.completedOn ? task.xpReward : 0);
         const delta = nextCompleted ? task.xpReward : -priorReward;
+        const skills = state.skills.map((item) => {
+          if (!delta || (nextCompleted ? item.id !== skill?.id : !item.history.some((entry) => entry.sourceId === sourceId))) return item;
+          return applyXpToSkill(item, delta, `Задача: ${task.title}`, date, sourceId);
+        });
         set((s) => ({
           tasks: s.tasks.map((task) => task.id === id ? { ...task, isCompleted: nextCompleted, completedOn: nextCompleted ? date : undefined } : task),
-          skills: s.skills.map((item) => {
-            if (!delta || (nextCompleted ? item.id !== skill?.id : !item.history.some((entry) => entry.sourceId === sourceId))) return item;
-            return applyXpToSkill(item, delta, `Задача: ${task.title}`, date, sourceId);
-          }),
+          detachedSkillXp: forgetDetachedXp(s.detachedSkillXp, sourceId),
+          ...trackSkillProgress(s, skills),
           profile: applyXpToProfile(s.profile, delta),
         }));
         if (delta > 0 && nextCompleted) {
@@ -491,6 +574,8 @@ export const useApexStore = create<ApexState>()(
         const habit = current ?? { id: uid('habit'), title, sphereId, xpReward: 0, completedDates: [], minimumDates: [], windows: [] };
         const cleanPlan = {
           ...plan, identityStatement: plan.identityStatement.trim(), twoMinuteVersion: plan.twoMinuteVersion.trim(),
+          action: plan.action?.trim().slice(0, 160) || undefined,
+          reward: plan.reward?.trim().slice(0, 140) || undefined,
           enjoyablePairing: plan.enjoyablePairing.trim(), weekdays: [...new Set(plan.weekdays)],
           cue: plan.cue.kind === 'anchor' ? { ...plan.cue, trigger: plan.cue.trigger.trim() } : { ...plan.cue, location: plan.cue.location.trim() },
         };
@@ -512,18 +597,20 @@ export const useApexStore = create<ApexState>()(
         if (!habit || !isDay(date) || date > getTodayISO() || !isHabitDue(habit, date) || getHabitMark(habit, date) === mark) return;
         const sourceId = `habit:${id}:${date}`;
         const creditedSkill = state.skills.find((skill) => skill.history.some((entry) => entry.sourceId === sourceId));
-        const prior = creditedSkill?.history.find((entry) => entry.sourceId === sourceId)?.xpGained ?? 0;
+        const creditedXp = creditedSkill?.history.find((entry) => entry.sourceId === sourceId)?.xpGained ?? 0;
+        const prior = creditedSkill ? creditedXp : state.detachedSkillXp[sourceId] ?? 0;
         const availableSkill = habit.skillId ? state.skills.find((skill) => skill.id === habit.skillId) : undefined;
         const target = creditedSkill ?? availableSkill ?? state.skills.find((skill) => !skill.archived && skill.sphereId === habit.sphereId);
         const next = mark && target ? getHabitReward(habit, mark) : 0;
         const skills = state.skills.map((skill) => {
           if (skill.id !== target?.id) return skill;
-          const reset = prior ? applyXpToSkill(skill, -prior, habit.title, date, sourceId) : skill;
+          const reset = creditedXp ? applyXpToSkill(skill, -creditedXp, habit.title, date, sourceId) : skill;
           return next ? applyXpToSkill(reset, next, mark === 'minimum' ? `Привычка: ${habit.title} · 2 минуты` : `Привычка: ${habit.title}`, date, sourceId) : reset;
         });
         const delta = next - prior;
         set({
-          skills,
+          ...trackSkillProgress(state, skills),
+          detachedSkillXp: forgetDetachedXp(state.detachedSkillXp, sourceId),
           profile: delta ? applyXpToProfile(state.profile, delta) : state.profile,
           habits: state.habits.map((item) => item.id === id ? {
             ...item,
@@ -531,7 +618,11 @@ export const useApexStore = create<ApexState>()(
             minimumDates: [...(item.minimumDates ?? []).filter((day) => day !== date), ...(mark === 'minimum' ? [date] : [])],
           } : item),
         });
-        if (delta > 0) get().showNotice(`+${delta} XP · ${habit.title}`, 'xp');
+        if (delta > 0) {
+          const level = skills.find((skill) => skill.id === target?.id)?.level;
+          const leveled = target && level !== undefined && level > target.level;
+          get().showNotice(leveled ? `${target.name} · уровень ${level}` : `+${delta} XP · ${habit.title}`, leveled ? 'level' : 'xp');
+        }
       },
 
       upsertCheckIn: (checkIn) => {
@@ -581,11 +672,11 @@ export const useApexStore = create<ApexState>()(
 
       resetToDemoData: () => {
         const workspace = normalizeWorkspace({ ...createSeedData(), theme: get().theme, isDemo: true }, DATA_VERSION);
-        set({ ...workspace, activeFocusTaskId: null, activeScreen: 'dashboard' });
+        set({ ...workspace, activeFocusTaskId: null, activeScreen: 'dashboard', skillLevelUps: [] });
       },
 
       clearAllData: () => {
-        set({ ...createEmptyWorkspace(get().theme), activeFocusTaskId: null, activeScreen: 'dashboard' });
+        set({ ...createEmptyWorkspace(get().theme), activeFocusTaskId: null, activeScreen: 'dashboard', skillLevelUps: [] });
       },
 
       exportBackupJson: () => {
@@ -596,7 +687,7 @@ export const useApexStore = create<ApexState>()(
         try {
           const parsed = JSON.parse(rawJson);
           const workspace = normalizeWorkspace(parsed, parsed?.version ?? 0);
-          set({ ...workspace, activeFocusTaskId: null, activeScreen: 'dashboard' });
+          set({ ...workspace, activeFocusTaskId: null, activeScreen: 'dashboard', skillLevelUps: [] });
           return { ok: true };
         } catch (error) {
           return { ok: false, error: error instanceof SyntaxError ? 'Не удалось прочитать JSON. Данные не изменены.' : error instanceof Error ? error.message : 'Данные не изменены.' };

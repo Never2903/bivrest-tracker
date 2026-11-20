@@ -1,7 +1,7 @@
-import type { DailyReflection, Effort, Habit, HabitMark, HabitPlan, HabitWindow, OpenLoopDecision, TaskBlock } from '../types/apex.ts';
+import type { DailyReflection, Effort, Habit, HabitCue, HabitMark, HabitPlan, HabitWindow, OpenLoopDecision, TaskBlock } from '../types/apex.ts';
 import { addDaysISO, formatLocalISO, getLastNDays, minutesToTime, parseLocalDate, timeToMinutes } from './date.ts';
 
-export const MAX_ACTIVE_HABITS = 2;
+export const MAX_ACTIVE_HABITS = 3;
 export const MAX_DAILY_PRIORITIES = 3;
 export const BACKLOG_REVIEW_AT = 8;
 export const EFFORT_LABELS: Record<Effort, string> = { low: 'Лёгкая', medium: 'Обычная', high: 'Высокая' };
@@ -44,6 +44,12 @@ export function hasHabitSpace(habits: Habit[], exceptId?: string): boolean {
 export function getHabitMark(habit: Habit, date: string): HabitMark | null {
   if (habit.completedDates.includes(date)) return 'full';
   return habit.minimumDates?.includes(date) ? 'minimum' : null;
+}
+
+export function formatHabitCue(cue: HabitCue): string {
+  if (cue.kind === 'time') return `${cue.time} · ${cue.location.trim()}`;
+  const anchor = cue.trigger.trim().replace(/^после\s+/i, '');
+  return `После ${anchor}`;
 }
 
 export function windowOn(windows: HabitWindow[], date: string): HabitWindow | undefined {

@@ -1,67 +1,183 @@
-import { useState, type FormEvent } from 'react';
-import { BatteryCharging, ChevronDown, Leaf, Pause, Pencil, Plus } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { BatteryCharging, ChevronDown, Leaf, Pause, Pencil } from 'lucide-react';
+import { buildCrownWorlds, findCrownNode } from '../../data/crownTree';
 import { useApexStore } from '../../store/useApexStore';
-import type { Habit } from '../../types/apex';
-import { EFFORT_LABELS, getHabitTrajectory, hasHabitSpace, isHabitActive, MAX_ACTIVE_HABITS } from '../../utils/behavior';
-import { formatShortRuDate, getLastNDays } from '../../utils/date';
+import type { Habit, HabitMark, HabitPlan } from '../../types/apex';
+import { EFFORT_LABELS, getHabitMark, getHabitTrajectory, hasHabitSpace, isHabitActive, isHabitDue, isRecoveryOpportunity, MAX_ACTIVE_HABITS } from '../../utils/behavior';
+import { addDaysISO, formatShortRuDate, getLastNDays } from '../../utils/date';
+import { readHabitSession, startHabitSession, toggleHabitSession, writeHabitSession, type HabitSession } from '../../utils/habitSession';
 import { useToday } from '../../utils/useToday';
-import { AtlasHero, AtlasReadout } from '../layout/AtlasHero';
 import { ConsistencyPanel } from './ConsistencyPanel';
+import { GjallarhornDashboard } from './GjallarhornDashboard';
+import { GJ_EASE } from './GjallarhornVisuals';
 import { HabitForm } from './HabitForm';
-import { HabitTodayList } from './HabitTodayList';
+import { HabitCompletion, HabitRun, type CompletedHabit } from './HabitRun';
 import { EnergyChart, HabitHeatmap } from './ResourceCharts';
+import './gjallarhorn.css';
+
+type PlannedHabit = Habit & { plan: HabitPlan };
+type Scene = 'dashboard' | 'session' | 'completion';
+
+const hasPlan = (habit: Habit): habit is PlannedHabit => Boolean(habit.plan);
 
 export function HabitsEnergyTracker() {
   const today = useToday();
   const habits = useApexStore((state) => state.habits);
+  const skills = useApexStore((state) => state.skills);
+  const spheres = useApexStore((state) => state.spheres);
+  const layout = useApexStore((state) => state.crownLayout);
+  const reflections = useApexStore((state) => state.reflections);
+  const notify = useApexStore((state) => state.showNotice);
+  const [editing, setEditing] = useState<Habit | 'new' | null>(null);
+  const [selectedDay, setSelectedDay] = useState<string>();
+  const [selectedHabit, setSelectedHabit] = useState<string>();
+  const [session, setSession] = useState(readHabitSession);
+  const [scene, setScene] = useState<Scene>('dashboard');
+  const [completion, setCompletion] = useState<CompletedHabit>();
+  const reduced = useReducedMotion();
+  const page = useRef<HTMLDivElement>(null);
+  const formOpener = useRef<HTMLButtonElement>();
+  const moveFocus = useRef(false);
+  const finishedSession = useRef<HabitSession>();
+  const day = selectedDay ?? today;
+  const dayHabits = habits.filter((habit) => (habit.plan && isHabitDue(habit, day)) || getHabitMark(habit, day));
+  const planned = dayHabits.filter(hasPlan);
+  const unmarked = planned.filter((habit) => !getHabitMark(habit, day));
+  const next = unmarked.find((habit) => isRecoveryOpportunity(habit, day)) ?? unmarked[0];
+  const focus = planned.find((habit) => habit.id === selectedHabit) ?? next ?? planned[0];
+  const runHabit = session && session.date >= addDaysISO(today, -1) && session.date <= today && !reflections[session.date]
+    ? habits.find((habit): habit is PlannedHabit => hasPlan(habit) && habit.id === session.habitId && isHabitDue(habit, session.date))
+    : undefined;
+  const shownHabit = scene === 'session' ? runHabit : focus;
+  const skill = shownHabit?.skillId ? skills.find((item) => item.id === shownHabit.skillId) : undefined;
+  const sphere = spheres.find((item) => item.id === shownHabit?.sphereId);
+  const worlds = useMemo(() => buildCrownWorlds(skills, layout), [skills, layout]);
+  const skillGroup = findCrownNode(worlds, skill?.id)?.world.title ?? sphere?.name;
+  const view = scene === 'session' && (!runHabit || !session) ? 'dashboard' : scene;
+
+  useEffect(() => {
+    if (!session || runHabit) return;
+    setSession(null);
+    writeHabitSession(null);
+    setScene('dashboard');
+  }, [session, runHabit]);
+
+  function changeSession(value: HabitSession | null) {
+    setSession(value);
+    writeHabitSession(value);
+  }
+
+  function openScene(value: Scene) {
+    moveFocus.current = true;
+    setScene(value);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  function chooseDay(value: string) {
+    setSelectedDay(value === today ? undefined : value);
+    setSelectedHabit(undefined);
+  }
+
+  function begin(habit: PlannedHabit, mark: HabitMark) {
+    if (day !== today || reflections[today] || !isHabitDue(habit, today) || getHabitMark(habit, today) === 'full') return;
+    if (runHabit && session) {
+      if (runHabit.id !== habit.id) notify('Открыта другая сессия. Завершите её или вернитесь к привычкам.');
+    } else changeSession(startHabitSession(habit.id, day, mark, habit.plan.expectedMinutes, Date.now()));
+    openScene('session');
+  }
+
+  function finish() {
+    if (!session || !runHabit || finishedSession.current === session) return;
+    finishedSession.current = session;
+    const state = useApexStore.getState();
+    const current = state.habits.find((habit) => habit.id === runHabit.id);
+    if (!current?.plan || state.reflections[session.date] || !isHabitDue(current, session.date)) {
+      changeSession(null);
+      notify('Эта сессия больше не доступна для отметки.');
+      openScene('dashboard');
+      return;
+    }
+    const previous = getHabitMark(current, session.date);
+    changeSession(null);
+    setSelectedHabit(undefined);
+    if (previous === session.mode || previous === 'full') {
+      notify('Отметка за этот день уже сохранена.');
+      openScene('dashboard');
+      return;
+    }
+    state.recordHabit(current.id, session.date, session.mode);
+    setCompletion({ habitId: current.id, date: session.date, title: current.title, identity: current.plan.identityStatement, reward: current.plan.reward, previous, mark: session.mode });
+    openScene('completion');
+  }
+
+  function undo() {
+    if (!completion) return;
+    const state = useApexStore.getState();
+    const habit = state.habits.find((item) => item.id === completion.habitId);
+    if (habit && !state.reflections[completion.date] && getHabitMark(habit, completion.date) === completion.mark) {
+      state.recordHabit(completion.habitId, completion.date, completion.previous);
+    }
+    setCompletion(undefined);
+    openScene('dashboard');
+  }
+
+  function edit(habit: Habit | 'new', opener: HTMLButtonElement) {
+    formOpener.current = opener;
+    setEditing(habit);
+  }
+
+  return <div ref={page} className="gj-page" id="gjallarhorn" data-view={view}>
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.div key={view} className="gj-scene"
+        variants={{ enter: { opacity: 0, y: 8, pointerEvents: 'none' }, shown: { opacity: 1, y: 0, pointerEvents: 'auto' }, leave: { opacity: 0, y: -5, pointerEvents: 'none' } }}
+        initial={reduced ? false : 'enter'} animate="shown" exit="leave" transition={{ duration: reduced ? 0 : .24, ease: GJ_EASE }}
+        onAnimationComplete={(value) => {
+          if (value !== 'shown' || !moveFocus.current) return;
+          moveFocus.current = false;
+          page.current?.querySelector<HTMLElement>('[data-gj-heading]')?.focus({ preventScroll: true });
+        }}>
+        {view === 'session' && runHabit && session ? <HabitRun habit={runHabit} session={session} skill={skill} skillGroup={skillGroup} icon={sphere?.icon}
+          onBack={() => openScene('dashboard')} onToggle={() => changeSession(toggleHabitSession(session, Date.now()))}
+          onMinimum={() => changeSession(startHabitSession(runHabit.id, session.date, 'minimum', runHabit.plan.expectedMinutes, Date.now()))}
+          onFinish={finish} onCancel={() => { changeSession(null); openScene('dashboard'); }} />
+          : view === 'completion' && completion ? <HabitCompletion completion={completion} onBack={() => { setCompletion(undefined); openScene('dashboard'); }} onUndo={undo} />
+            : <GjallarhornDashboard today={today} day={day} habits={habits} dayHabits={dayHabits} next={next} focus={focus}
+              skill={skill} skillGroup={skillGroup} icon={sphere?.icon} closed={Boolean(reflections[day])} pendingTitle={runHabit?.title}
+              onSelectDay={chooseDay} onSelectHabit={setSelectedHabit} onStart={begin} onResume={() => openScene('session')} onEdit={edit}>
+              <HabitSupport today={today} habits={habits} onEdit={edit} />
+            </GjallarhornDashboard>}
+      </motion.div>
+    </AnimatePresence>
+    {editing && <HabitForm habit={editing === 'new' ? undefined : editing} onClose={() => {
+      setEditing(null);
+      window.requestAnimationFrame(() => (formOpener.current?.isConnected ? formOpener.current : page.current?.querySelector<HTMLButtonElement>('.gj-add'))?.focus({ preventScroll: true }));
+    }} />}
+  </div>;
+}
+
+function HabitSupport({ today, habits, onEdit }: { today: string; habits: Habit[]; onEdit: (habit: Habit, opener: HTMLButtonElement) => void }) {
   const pause = useApexStore((state) => state.pauseHabit);
   const save = useApexStore((state) => state.saveHabit);
   const notify = useApexStore((state) => state.showNotice);
-  const [editing, setEditing] = useState<Habit | 'new' | null>(null);
   const active = habits.filter(isHabitActive);
   const archived = habits.filter((habit) => !isHabitActive(habit));
   const space = hasHabitSpace(habits);
 
   return (
-    <div className="atlas-page">
-      <AtlasHero title="Привычки и энергия" realm="midgard" eyebrow="Мидгард · Личный ритм"
-        subtitle="Небольшие повторения, восстановление и наблюдения за самочувствием."
-        aside={<AtlasReadout value={<>{active.length} <span>/ {MAX_ACTIVE_HABITS}</span></>} label="Активных привычек" />}>
-        <button type="button" className="action action-primary" onClick={() => setEditing('new')}><Plus size={16} aria-hidden="true" /> Новая привычка</button>
-      </AtlasHero>
-
-      <div className="today-grid grid items-start gap-4 md:gap-5">
-        <div className="atlas-habit-column">
-          <HabitTodayList today={today} standalone />
-          <section className="apex-card atlas-key-card panel" data-realm="midgard" aria-labelledby="wellbeing-title">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="section-title flex items-center gap-2" id="wellbeing-title"><BatteryCharging size={17} className="success-text" aria-hidden="true" /> Дневник самочувствия</h2>
-              <time className="badge" dateTime={today}>{formatShortRuDate(today)}</time>
-            </div>
-            <WellbeingForm key={today} today={today} />
-          </section>
-        </div>
-        <div className="atlas-habit-column">
-          <ConsistencyPanel today={today} />
-          <EnergyChart today={today} />
-        </div>
-      </div>
-
-      <section className="apex-card panel" aria-labelledby="library-title">
-        <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div><h2 className="section-title" id="library-title">Мои привычки</h2><p className="secondary mt-1 text-xs">{active.length ? 'Можно поставить привычку на паузу без потери истории.' : 'Начните с одной привычки. Вторую можно включить позже.'}</p></div>
-          <span className="badge">{active.length} из {MAX_ACTIVE_HABITS} в работе</span>
-        </header>
-        {active.length > 0 && <ul>{active.map((habit) => {
-          const plan = habit.plan!;
+    <div className="gj-support">
+      <details className="gj-disclosure gj-support-card">
+        <summary><span>Мои привычки <small>{active.length} из {MAX_ACTIVE_HABITS} в работе</small></span><ChevronDown aria-hidden="true" size={20} /></summary>
+        <div className="gj-support-body">
+        {active.length > 0 && <ul>{active.filter(hasPlan).map((habit) => {
           const trajectory = getHabitTrajectory([habit], today);
           return (
-            <li key={habit.id} className="quiet-border flex flex-wrap items-center gap-2 border-t py-3">
+            <li key={habit.id} className="gj-library-row">
               <div className="min-w-[10rem] flex-1">
                 <h3 className="row-title">{habit.title}</h3>
-                <p className="secondary tabular mt-1 text-xs">{plan.expectedMinutes} мин · {EFFORT_LABELS[plan.energy].toLowerCase()} нагрузка · {trajectory.opportunities ? `${trajectory.completed} из ${trajectory.opportunities} повторений` : 'история только начинается'}</p>
+                <p className="secondary tabular mt-1 text-xs">{habit.plan.expectedMinutes} мин · {EFFORT_LABELS[habit.plan.energy].toLowerCase()} нагрузка · {trajectory.opportunities ? `${trajectory.completed} из ${trajectory.opportunities} повторений` : 'история только начинается'}</p>
               </div>
-              <button className="action-icon" type="button" aria-label={`Настроить: ${habit.title}`} onClick={() => setEditing(habit)}><Pencil size={15} aria-hidden="true" /></button>
+              <button className="action-icon" type="button" aria-label={`Настроить: ${habit.title}`} onClick={(event) => onEdit(habit, event.currentTarget)}><Pencil size={15} aria-hidden="true" /></button>
               <button className="action-icon" type="button" aria-label={`Пауза: ${habit.title}`} onClick={() => pause(habit.id)}><Pause size={15} aria-hidden="true" /></button>
             </li>
           );
@@ -76,7 +192,7 @@ export function HabitsEnergyTracker() {
                   <div className="min-w-[10rem] flex-1"><h3 className="row-title">{habit.title}</h3><p className="secondary mt-1 text-xs">{habit.plan ? 'На паузе' : 'Нужно задать подсказку и минимум'}{marks ? ` · отметок: ${marks}` : ''}</p>
                     {marks > 0 && <details className="disclosure mt-1"><summary className="secondary text-xs"><span>Сохранённые отметки</span><ChevronDown size={13} aria-hidden="true" /></summary><p className="secondary break-words text-xs">{[...habit.completedDates, ...(habit.minimumDates ?? [])].sort().reverse().slice(0, 15).map(formatShortRuDate).join(', ')}</p></details>}
                   </div>
-                  <button className="action action-small" type="button" onClick={() => setEditing(habit)}>Настроить</button>
+                  <button className="action action-small" type="button" onClick={(event) => onEdit(habit, event.currentTarget)}>Настроить</button>
                   {habit.plan && space && <button className="action action-small" type="button" onClick={() => {
                     if (!habit.plan) return;
                     const result = save({ title: habit.title, sphereId: habit.sphereId, plan: habit.plan, active: true }, habit.id);
@@ -87,9 +203,28 @@ export function HabitsEnergyTracker() {
             })}
           </ul>
         </details>}
-      </section>
-      <HabitHeatmap today={today} />
-      {editing && <HabitForm habit={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
+        {!habits.length && <p className="gj-muted">Добавьте привычку, чтобы настроить её расписание.</p>}
+        </div>
+      </details>
+      <details className="gj-disclosure gj-support-card">
+        <summary><span>История и самочувствие</span><ChevronDown aria-hidden="true" size={20} /></summary>
+        <div className="gj-support-body gj-insights">
+          <div className="gj-insight-column">
+            <ConsistencyPanel today={today} />
+            <HabitHeatmap today={today} />
+          </div>
+          <div className="gj-insight-column">
+            <section className="apex-card panel" aria-labelledby="wellbeing-title">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="section-title flex items-center gap-2" id="wellbeing-title"><BatteryCharging size={17} className="success-text" aria-hidden="true" /> Дневник самочувствия</h2>
+                <time className="badge" dateTime={today}>{formatShortRuDate(today)}</time>
+              </div>
+              <WellbeingForm key={today} today={today} />
+            </section>
+            <EnergyChart today={today} />
+          </div>
+        </div>
+      </details>
     </div>
   );
 }

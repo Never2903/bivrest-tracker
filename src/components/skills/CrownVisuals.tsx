@@ -6,6 +6,7 @@ export const art = {
   root: `${import.meta.env.BASE_URL}crown/root.webp`,
   ring: `${import.meta.env.BASE_URL}crown/ring.webp`,
   star: `${import.meta.env.BASE_URL}crown/star.webp`,
+  weave: `${import.meta.env.BASE_URL}crown/interlace.webp`,
   leaves: `${import.meta.env.BASE_URL}crown/leaves.webp`,
   lotus: `${import.meta.env.BASE_URL}crown/lotus.webp`,
   mountain: `${import.meta.env.BASE_URL}crown/mountain.webp`,
@@ -50,6 +51,7 @@ export interface EnergyEdge extends FiberShape {
   delay: number;
   active?: boolean;
   quiet?: boolean;
+  pulse?: { id: string; delay: number; duration: number };
 }
 
 export function EnergyFibers({ space, edges }: { space: Space; edges: EnergyEdge[] }) {
@@ -67,6 +69,8 @@ export function EnergyFibers({ space, edges }: { space: Space; edges: EnergyEdge
             <path className="crown-fiber-core crown-trace" d={edge.path} pathLength={1} />
             {edge.depth !== 'leaf' && <path className="crown-fiber-tip" d={edge.path} pathLength={1} />}
             {!edge.quiet && <path className="crown-fiber-flow" d={edge.path} pathLength={1} />}
+            {edge.pulse && <path key={edge.pulse.id} className="skill-level-current" d={edge.path} pathLength={1}
+              style={{ '--level-up-delay': `${edge.pulse.delay}ms`, '--level-up-flight': `${edge.pulse.duration}ms` } as CSSProperties} />}
           </g>
         );
       })}
@@ -105,10 +109,12 @@ const maximumZoom = 1.45;
 
 interface MapViewportProps {
   mode: 'overview' | 'world';
+  aspectRatio?: number;
   children: ReactNode;
+  milestone?: ReactNode;
 }
 
-export function MapViewport({ children, mode }: MapViewportProps) {
+export function MapViewport({ children, mode, aspectRatio, milestone }: MapViewportProps) {
   const [zoom, setZoom] = useState(1);
   const [position, setPosition] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
@@ -153,12 +159,13 @@ export function MapViewport({ children, mode }: MapViewportProps) {
   }
 
   return (
-    <div className={`crown-map crown-map-${mode}`}>
+    <div className={`crown-map crown-map-${mode}`} style={aspectRatio ? { '--crown-map-ratio': aspectRatio } as CSSProperties : undefined}>
       <div className="crown-viewport" data-zoomed={zoom > 1} data-dragging={dragging} onPointerDown={startDrag} onPointerMove={move} onPointerUp={stop} onPointerCancel={stop} onLostPointerCapture={stop}>
         <div className="crown-map-content" style={{ transform: `translate(${position.x}px, ${position.y}px) scale(${zoom})` }}>
           {children}
         </div>
       </div>
+      {milestone}
       <div className="crown-map-tools" role="group" aria-label="Масштаб карты">
         <div className="crown-zoom-buttons">
           <button type="button" onClick={() => adjust(-.15)} aria-label="Уменьшить масштаб" disabled={zoom <= minimumZoom}><Minus size={19} aria-hidden="true" /></button>

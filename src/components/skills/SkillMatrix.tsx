@@ -1,119 +1,281 @@
-import { useState } from 'react';
-import { ArrowUpRight, GitBranch, Pencil, Plus, Swords, Zap } from 'lucide-react';
-import { crownPrerequisite, findCrownNode, type CrownWorld } from '../../data/crownTree';
-import { useApexStore } from '../../store/useApexStore';
+import { useId, useState, type CSSProperties } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { ArrowRight, ArrowUpRight, CalendarDays, ChevronDown, LockKeyhole, Pencil, Plus, Search, SlidersHorizontal, SquareCheck, Swords, Zap } from 'lucide-react';
+import { crownPrerequisite, findCrownNode, getCrownProgress, skillCountLabel, type CrownWorld } from '../../data/crownTree';
+import { useApexStore, type SkillLevelUp } from '../../store/useApexStore';
 import type { SkillTarget } from '../../types/apex';
-import { getSkillTierLabel, getSkillTrend, numberRu, progressPercent } from '../../utils/progress';
+import { formatDayWithWeekday, formatShortRuDate } from '../../utils/date';
+import { getSkillTierLabel, getSkillTrend, numberRu } from '../../utils/progress';
 import { useToday } from '../../utils/useToday';
 import { DynamicIcon } from '../ui/DynamicIcon';
+import { art, Medallion, Star } from './CrownVisuals';
 import { SkillDetailModal } from './SkillDetailModal';
+import { useSkillLevelUp } from './SkillLevelUp';
+import {
+  getSkillLibraryStyle, saveSkillLibraryStyle, SkillLibraryHammer, SkillLibraryStyleDialog, SkillLibraryTrack, type SkillLibraryStyle,
+} from './SkillLibraryProgress';
+import './skillLibrary.css';
 
-export function SkillMatrix({ worlds, onCreate, onEdit }: { worlds: CrownWorld[]; onCreate: () => void; onEdit: (target: SkillTarget) => void }) {
+interface SkillMatrixProps {
+  worlds: CrownWorld[];
+  animationsVisible: boolean;
+  onCreate: () => void;
+  onEdit: (target: SkillTarget) => void;
+}
+
+const practiceXp = 25;
+const practicePress = 'library-practice-press';
+const panelEase = [.16, 1, .3, 1] as const;
+const taskPlurals = new Intl.PluralRules('ru');
+const libraryTree = `${import.meta.env.BASE_URL}crown/library-yggdrasil.webp`;
+
+function taskCountLabel(count: number) {
+  const form = taskPlurals.select(count);
+  return `${numberRu.format(count)} ${form === 'one' ? 'задача' : form === 'few' ? 'задачи' : 'задач'}`;
+}
+
+export function SkillMatrix({ worlds, animationsVisible, onCreate, onEdit }: SkillMatrixProps) {
   const today = useToday();
+  const reducedMotion = useReducedMotion();
   const spheres = useApexStore((state) => state.spheres);
   const skills = useApexStore((state) => state.skills);
+  const levelUps = useApexStore((state) => state.skillLevelUps);
   const tasks = useApexStore((state) => state.tasks);
-  const logPractice = useApexStore((state) => state.logSkillPractice);
   const [filter, setFilter] = useState('');
-  const [selected, select] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(() => {
+    const active = skills.filter((skill) => !skill.archived);
+    const firstSphere = spheres.find((sphere) => active.some((skill) => skill.sphereId === sphere.id));
+    return active.find((skill) => skill.sphereId === firstSphere?.id && skill.currentXp > 0)?.id ?? null;
+  });
+  const [statsId, setStatsId] = useState<string | null>(null);
   const [archived, setArchived] = useState(false);
   const [query, setQuery] = useState('');
-  const active = skills.find((skill) => skill.id === selected);
-  const displayed = skills.filter((skill) => Boolean(skill.archived) === archived && skill.name.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')));
+  const [style, setStyle] = useState(getSkillLibraryStyle);
+  const [showStyles, setShowStyles] = useState(false);
+  const [promotionId, setPromotionId] = useState<string>();
+  const detailId = useId();
+
+  const statsSkill = skills.find((skill) => skill.id === statsId);
+  const statsNode = findCrownNode(worlds, statsId ?? undefined);
+  const statsLocked = Boolean(statsNode && crownPrerequisite(worlds, statsNode.leaf, skills));
+  const search = query.trim().toLocaleLowerCase('ru');
+  const displayed = skills.filter((skill) => Boolean(skill.archived) === archived && skill.name.toLocaleLowerCase('ru').includes(search));
   const archivedCount = skills.filter((skill) => skill.archived).length;
-  const activeNode = findCrownNode(worlds, active?.id);
-  const locked = Boolean(activeNode && crownPrerequisite(worlds, activeNode.leaf, skills));
-  const groups = spheres.filter((sphere) => !filter || sphere.id === filter).map((sphere) => ({
-    sphere, items: displayed.filter((skill) => skill.sphereId === sphere.id),
-  })).filter(({ items }) => items.length);
-  const trends = new Map(skills.map((skill) => [skill.id, getSkillTrend(skill, 7, today).total]));
+  const groups = spheres.map((sphere) => ({
+    sphere, items: displayed.filter((skill) => skill.sphereId === sphere.id).sort((first, second) => second.level - first.level),
+  }));
+  const visible = groups.filter(({ sphere, items }) => (!filter || sphere.id === filter) && items.length > 0);
   const totalLevels = skills.reduce((sum, skill) => sum + skill.level, 0);
-  const totalRecent = [...trends.values()].reduce((sum, xp) => sum + xp, 0);
+  const expandedVisible = visible.some(({ items }) => items.some((skill) => skill.id === expanded));
+  const cardVisible = animationsVisible && !statsId && !showStyles;
+  const levelUp = useSkillLevelUp('library', cardVisible && expandedVisible
+    ? levelUps.find((event) => event.id === promotionId && event.skillId === expanded) : undefined);
+
+  function practice(skillId: string, button: HTMLButtonElement) {
+    const state = useApexStore.getState();
+    const previous = state.skillLevelUps[0];
+    state.logSkillPractice(skillId, practiceXp, 'Короткая практика', today);
+    const awarded = useApexStore.getState().skillLevelUps[0];
+    if (awarded?.skillId === skillId && awarded !== previous) setPromotionId(awarded.id);
+
+    if (reducedMotion || !button.animate) return;
+    const scale = window.getComputedStyle(button).scale || '1';
+    button.getAnimations?.().find((animation) => animation.id === practicePress)?.cancel();
+    button.animate([
+      { scale, easing: 'ease-out' },
+      { scale: '.973', offset: .32, easing: 'cubic-bezier(.16, 1, .3, 1)' },
+      { scale: '1' },
+    ], { id: practicePress, duration: 240 });
+  }
+
+  function changeArchive(next: boolean) {
+    setArchived(next);
+    setFilter('');
+  }
+
+  function chooseStyle(next: SkillLibraryStyle) {
+    setStyle(next);
+    saveSkillLibraryStyle(next);
+  }
 
   return (
-    <div className="space-y-5 pb-6">
-      <header className="apex-card atlas-key-card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between" data-realm="alfheim">
-        <div className="flex min-w-0 items-center gap-3.5">
-          <div className="brand-tile grid h-11 w-11 shrink-0 place-items-center rounded-2xl border"><Swords aria-hidden="true" size={21} /></div>
-          <div>
-            <h2 className="section-title">Личная библиотека</h2>
-            <p className="secondary mt-1 text-xs">Сумма уровней: <strong className="tabular text-[var(--text)]">{totalLevels}</strong> · За 7 дней: <strong className="success-text tabular">+{numberRu.format(totalRecent)} XP</strong></p>
-          </div>
+    <div className="library-layout">
+      <header className="library-banner">
+        <img className="library-banner-tree" src={libraryTree} alt="" draggable={false} />
+        <img className="library-banner-knot library-banner-knot-start" src={art.weave} alt="" draggable={false} />
+        <img className="library-banner-knot library-banner-knot-end" src={art.weave} alt="" draggable={false} />
+        <LibraryFrameStars />
+        <span className="library-banner-icon"><Swords aria-hidden="true" /></span>
+        <div className="library-banner-copy">
+          <h2>Личная библиотека</h2>
+          <p>Сумма уровней: <strong>{numberRu.format(totalLevels)}</strong> · <strong>{skillCountLabel(skills.length)}</strong></p>
         </div>
-        <button type="button" className="action action-primary shrink-0 self-stretch sm:self-auto" onClick={onCreate}><Plus size={16} aria-hidden="true" /> Создать новый навык</button>
       </header>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="segmented" role="group" aria-label="Состояние навыков">
-          <button type="button" aria-pressed={!archived} onClick={() => { setArchived(false); setFilter(''); }}>В работе · {skills.length - archivedCount}</button>
-          <button type="button" aria-pressed={archived} onClick={() => { setArchived(true); setFilter(''); }}>Архив · {archivedCount}</button>
+
+      <div className="library-toolbar">
+        <div className="library-tabs" role="group" aria-label="Состояние навыков">
+          <button type="button" className="action" aria-pressed={!archived} onClick={() => changeArchive(false)}>В работе · {skills.length - archivedCount}</button>
+          <button type="button" className="action" aria-pressed={archived} onClick={() => changeArchive(true)}>Архив · {archivedCount}</button>
         </div>
-        <label className="field w-full sm:max-w-64"><span className="sr-only">Найти навык</span><input className="control" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Найти по названию" /></label>
+        <button type="button" className="action action-primary library-create" onClick={onCreate}><Plus aria-hidden="true" />Создать навык</button>
       </div>
-      <div className="flex items-center gap-2 overflow-x-auto pb-2" role="group" aria-label="Фильтр навыков">
-        {[{ id: '', name: `Все навыки (${displayed.length})`, color: '' }, ...spheres].map((sphere) => (
-          <button type="button" key={sphere.id} className={`action action-small shrink-0 ${filter === sphere.id ? 'action-violet' : ''}`} aria-pressed={filter === sphere.id} onClick={() => setFilter(sphere.id)}>
-            {sphere.color && <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: sphere.color }} />}
-            {sphere.name}{sphere.id && <span className="subtle tabular">{displayed.filter((skill) => skill.sphereId === sphere.id).length}</span>}
+
+      <div className="library-search-row">
+        <label className="library-search">
+          <span className="sr-only">Найти навык</span>
+          <Search aria-hidden="true" />
+          <input type="search" className="control" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Найти по названию" />
+        </label>
+        <button type="button" className="action library-style-trigger" onClick={() => setShowStyles(true)} aria-haspopup="dialog" aria-label="Шкалы XP" title="Оформление шкалы XP">
+          <SlidersHorizontal size={16} aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className="library-filters" role="group" aria-label="Фильтр навыков">
+        <button type="button" className="action" aria-pressed={filter === ''} onClick={() => setFilter('')}>Все навыки ({displayed.length})</button>
+        {groups.map(({ sphere, items }) => (
+          <button type="button" key={sphere.id} className="action" aria-pressed={filter === sphere.id} onClick={() => setFilter(sphere.id)}>
+            <span className="library-filter-dot" style={{ backgroundColor: sphere.color }} aria-hidden="true" />{sphere.name} <span className="secondary">({items.length})</span>
           </button>
         ))}
       </div>
-      {!groups.length && <section className="apex-card panel space-y-3"><h3 className="section-title">{query ? 'Ничего не найдено' : archived ? 'Архив пуст' : 'Здесь пока нет навыков'}</h3>{!archived && !query && <button type="button" className="action" onClick={onCreate}>Добавить навык</button>}</section>}
-      <div className="space-y-6">
-        {groups.map(({ sphere, items }) => (
-          <section key={sphere.id} className="space-y-3" aria-label={sphere.name} style={{ '--branch-color': sphere.color } as React.CSSProperties}>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <span className="inset grid h-8 w-8 shrink-0 place-items-center" style={{ color: `color-mix(in srgb, ${sphere.color} 65%, var(--text))` }}><DynamicIcon name={sphere.icon} aria-hidden="true" size={16} /></span>
-                <h3 className="text-sm font-semibold sm:text-base">{sphere.name}</h3>
-                <span className="badge"><GitBranch size={12} aria-hidden="true" />{items.length}</span>
-              </div>
-              <span className="secondary tabular shrink-0 text-[11px]">Уровней: {items.reduce((sum, skill) => sum + skill.level, 0)}</span>
-            </div>
-            <ul className="skill-branch grid gap-3 pl-4 lg:grid-cols-2 2xl:grid-cols-3">
-              {items.map((skill, index) => {
-                const related = tasks.filter((task) => task.skillId === skill.id);
-                const percent = progressPercent(skill.currentXp, skill.xpToNextLevel);
-                const recent = trends.get(skill.id) ?? 0;
-                const node = findCrownNode(worlds, skill.id);
-                const requirement = node && crownPrerequisite(worlds, node.leaf, skills);
-                return (
-                  <li className={`apex-card apex-card-hover relative min-w-0 ${index === 0 ? 'skill-branch-first' : ''}`} key={skill.id}>
-                    <button type="button" className="group block w-full rounded-t-[var(--card-radius)] px-4 pt-4 text-left" onClick={() => select(skill.id)} aria-label={`Открыть статистику: ${skill.name}`}>
-                      <div className="flex items-start gap-3">
-                        <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border quiet-border" style={{ backgroundColor: `${sphere.color}16`, color: `color-mix(in srgb, ${sphere.color} 65%, var(--text))` }}>
-                          <DynamicIcon name={skill.icon} aria-hidden="true" size={17} />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <h4 className="row-title group-hover:text-[var(--brand)]">{skill.name}</h4>
-                          <p className="secondary mt-0.5 text-[11px]">{getSkillTierLabel(skill.level)} · Задач: {related.length}</p>
-                        </div>
-                        <span className="badge badge-level shrink-0">Ур. {skill.level}</span>
-                      </div>
-                      <p className="secondary mt-3 line-clamp-2 text-xs leading-relaxed">{skill.description}</p>
-                      <p className="subtle mt-1 text-[11px]">{node ? `${node.world.title} → ${node.branch.title}` : archived ? 'История в архиве' : 'Только в библиотеке'}</p>
-                      <div className="mt-3 flex justify-between gap-2 font-mono text-[11px] tabular-nums">
-                        <span className="secondary">{numberRu.format(skill.currentXp)} / {numberRu.format(skill.xpToNextLevel)} XP</span><span>{percent}%</span>
-                      </div>
-                      <div className="skill-track mt-1.5" aria-hidden="true"><span style={{ width: `${percent}%`, backgroundColor: sphere.color }} /></div>
+
+      <LibraryRule />
+
+      {!visible.length && <section className="library-empty">
+        <h3>{search ? 'Ничего не найдено' : archived ? 'Архив пуст' : 'Здесь пока нет навыков'}</h3>
+        {!archived && !search && <button type="button" className="action" onClick={onCreate}>Добавить навык</button>}
+      </section>}
+
+      {visible.map(({ sphere, items }) => (
+        <section className="library-group" key={sphere.id} aria-label={sphere.name}>
+          <h3 className="sr-only">{sphere.name}</h3>
+          <ul className="library-list">
+            {items.map((skill) => {
+              const isOpen = expanded === skill.id;
+              const relatedCount = tasks.filter((task) => task.skillId === skill.id).length;
+              const maxed = skill.level >= 100;
+              const { ratio } = getCrownProgress(skill);
+              const percent = Math.round(ratio * 100);
+              const node = findCrownNode(worlds, skill.id);
+              const requirement = node && crownPrerequisite(worlds, node.leaf, skills);
+              const trend = isOpen ? getSkillTrend(skill, 7, today) : null;
+              const promotion = levelUp?.skillId === skill.id ? levelUp : undefined;
+              const panelId = `${detailId}-${encodeURIComponent(skill.id)}`;
+              return (
+                <li className="library-item" key={skill.id} data-open={isOpen} data-style={style}>
+                  <AnimatePresence initial={false}>
+                    {isOpen && <motion.div className="library-card-trim" aria-hidden="true" initial={reducedMotion ? false : { opacity: 0 }}
+                      animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reducedMotion ? 0 : .2 }}>
+                      <LibraryFrameStars />
+                      <img className="library-card-knot" src={art.weave} alt="" draggable={false} />
+                      {style !== 'hammer-front' && <SkillLibraryHammer />}
+                    </motion.div>}
+                  </AnimatePresence>
+                  {promotion && <LibraryPromotion key={promotion.id} event={promotion} />}
+                  <h4 className="library-skill-heading">
+                    <button type="button" className="library-skill-toggle" aria-expanded={isOpen} aria-controls={isOpen ? panelId : undefined}
+                      onClick={() => { setExpanded(isOpen ? null : skill.id); setPromotionId(undefined); }}>
+                      <span className="library-skill-icon"><DynamicIcon name={skill.icon} aria-hidden="true" /></span>
+                      <span className="library-skill-name">
+                        <strong>{skill.name}</strong>
+                        <span>{getSkillTierLabel(skill.level)} · {isOpen ? taskCountLabel(relatedCount) : `Задач: ${relatedCount}`}</span>
+                      </span>
+                      <span className="library-level"><span className="library-level-full">Уровень</span><span className="library-level-short">Ур.</span> {skill.level}</span>
+                      <ChevronDown className="library-caret" aria-hidden="true" />
                     </button>
-                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5 px-4 py-2.5">
-                      <span className="secondary tabular text-[11px]">+{numberRu.format(recent)} XP за 7 дней</span>
-                      <div className="flex flex-wrap gap-1.5">
-                        <button type="button" className="action action-small" aria-label={`Редактировать: ${skill.name}`} onClick={() => onEdit({ skillId: skill.id })}><Pencil size={14} aria-hidden="true" /> {archived ? 'Открыть' : 'Изменить'}</button>
-                        {!archived && !requirement && <button type="button" className="action action-small" aria-label={`Быстрая практика +25 XP: ${skill.name}`} onClick={() => logPractice(skill.id, 25, 'Короткая практика')}>
-                          <Zap size={13} className="identity-text" aria-hidden="true" /> +25 XP
-                        </button>}
+                  </h4>
+                  <AnimatePresence initial={false}>
+                    {isOpen && trend && <motion.div className="library-disclosure" id={panelId}
+                      initial={reducedMotion ? false : { height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0, pointerEvents: 'none' }} transition={{ duration: reducedMotion ? 0 : .29, ease: panelEase }}>
+                      <div className="library-skill-body">
+                        {skill.description && <p className="library-skill-description">{skill.description}</p>}
+                        <div className="library-xp" role="progressbar" aria-label={`Прогресс навыка «${skill.name}»`} aria-valuemin={0} aria-valuemax={100}
+                          aria-valuenow={percent} aria-valuetext={maxed ? 'Максимальный уровень' : `${numberRu.format(skill.currentXp)} из ${numberRu.format(skill.xpToNextLevel)} XP, ${percent}%`}>
+                          <div className="library-xp-label">
+                            <span>{maxed ? 'Максимальный уровень' : <>{numberRu.format(skill.currentXp)} <span>/</span> {numberRu.format(skill.xpToNextLevel)} XP</>}</span>
+                            <span>{percent}%</span>
+                          </div>
+                          <SkillLibraryTrack variant={style} ratio={ratio} levelUp={promotion} />
+                        </div>
+                        <div className="library-metrics">
+                          <span><CalendarDays aria-hidden="true" /><span><small>За 7 дней</small><strong>+{numberRu.format(trend.total)} XP</strong></span></span>
+                          <span><SquareCheck aria-hidden="true" /><strong>{taskCountLabel(relatedCount)}</strong></span>
+                        </div>
+                        <LibraryChart points={trend.points} skillName={skill.name} onOpen={() => setStatsId(skill.id)} />
+                        {requirement && <p className="library-lock"><LockKeyhole size={16} aria-hidden="true" />Откроется после: {requirement.title}</p>}
+                        <div className="library-skill-actions">
+                          <button type="button" className="action" aria-label={`Редактировать: ${skill.name}`} onClick={() => onEdit({ skillId: skill.id })}>
+                            <Pencil aria-hidden="true" />{archived ? 'Открыть' : 'Изменить'}
+                          </button>
+                          {!archived && !requirement && <button type="button" className="action action-primary library-practice-action" aria-label={`Быстрая практика +${practiceXp} XP: ${skill.name}`} onClick={(event) => practice(skill.id, event.currentTarget)}>
+                            <Zap aria-hidden="true" />+{practiceXp} XP
+                          </button>}
+                        </div>
                       </div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ))}
+                    </motion.div>}
+                  </AnimatePresence>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+      {showStyles && <SkillLibraryStyleDialog value={style} onSelect={chooseStyle} onClose={() => setShowStyles(false)} />}
+      {statsSkill && <SkillDetailModal key={statsSkill.id} skill={statsSkill} today={today} readOnly={archived || statsLocked}
+        onClose={() => setStatsId(null)} onEdit={() => { setStatsId(null); onEdit({ skillId: statsSkill.id }); }} />}
+    </div>
+  );
+}
+
+function LibraryPromotion({ event }: { event: SkillLevelUp }) {
+  return (
+    <div className="library-promotion" aria-hidden="true">
+      <div className="library-promotion-light" />
+      <div className="library-promotion-reveal">
+        <Star className="library-promotion-north" />
+        <p>Новый уровень</p>
+        <div className="library-promotion-levels">
+          <span className="library-promotion-from">{event.fromLevel}</span>
+          <ArrowRight className="library-promotion-arrow" />
+          <span className="library-promotion-seal">
+            <Medallion warm star={false} />
+            <strong>{event.toLevel}</strong>
+          </span>
+        </div>
+        <img className="library-promotion-knot" src={art.weave} alt="" draggable={false} />
       </div>
-      {active && <SkillDetailModal key={active.id} skill={active} today={today} readOnly={archived || locked} onClose={() => select(null)} onEdit={() => { select(null); onEdit({ skillId: active.id }); }} />}
-      <p className="secondary flex items-center gap-1.5 text-xs"><ArrowUpRight size={13} aria-hidden="true" /> Откройте карточку, чтобы посмотреть график, задачи и историю XP.</p>
+    </div>
+  );
+}
+
+function LibraryFrameStars() {
+  return <><Star className="library-frame-star library-frame-star-top" /><Star className="library-frame-star library-frame-star-bottom" /></>;
+}
+
+function LibraryRule() {
+  return <div className="library-rule" aria-hidden="true"><Star /></div>;
+}
+
+function LibraryChart({ points, skillName, onOpen }: { points: ReturnType<typeof getSkillTrend>['points']; skillName: string; onOpen: () => void }) {
+  const peak = Math.max(0, ...points.map(({ xp }) => xp));
+  const maximum = Math.max(practiceXp * 4, peak + practiceXp * 2);
+  return (
+    <div className="library-chart" role="group" aria-label="Начисления XP за последние семь дней">
+      <Star className="library-chart-star" />
+      <button type="button" className="library-chart-open" title="Статистика и история" aria-label={`Открыть статистику: ${skillName}`} onClick={onOpen}>
+        <ArrowUpRight aria-hidden="true" />
+      </button>
+      <ul>
+        {points.map(({ date, xp }) => (
+          <li key={date} aria-label={`${formatDayWithWeekday(date)}, +${numberRu.format(xp)} XP`}
+            title={`${formatShortRuDate(date)} · +${numberRu.format(xp)} XP`} style={{ '--obelisk-height': `${Math.max(0, xp) / maximum * 100}%` } as CSSProperties}>
+            <span className="library-obelisk" data-empty={xp <= 0} aria-hidden="true"><span /></span>
+            <time dateTime={date} aria-hidden="true">{formatShortRuDate(date)}</time>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
