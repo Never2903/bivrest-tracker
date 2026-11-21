@@ -142,10 +142,13 @@
   padding-inline: var(--atlas-gutter);
 }
 .crown-map-world { aspect-ratio: 1120 / 939; }
-.crown-viewport { position: absolute; inset: 0; overflow: hidden; overflow: clip; }
+.crown-viewport { position: absolute; inset: 0; overflow: hidden; overflow: clip; contain: layout style; }
 .crown-viewport[data-draggable='true'] { cursor: grab; touch-action: none; user-select: none; }
+.crown-viewport[data-draggable='true'] .crown-map-content { will-change: transform; backface-visibility: hidden; }
+.crown-viewport[data-zoomed='false'] { touch-action: pan-y; }
 .crown-viewport[data-dragging='true'] { cursor: grabbing; }
 .crown-viewport[data-dragging='true'] * { cursor: grabbing; }
+.crown-viewport[data-dragging='true'] .crown-map-content * { animation-play-state: paused !important; }
 .crown-viewport:focus-visible { outline: 1px solid var(--star-light); outline-offset: -2px; }
 .crown-map-content { position: absolute; top: 0; left: 0; width: 100%; height: 100%; transform-origin: top left; transition: transform 320ms var(--crown-curve); }
 .crown-viewport[data-dragging='true'] .crown-map-content { transition: none; }
@@ -497,8 +500,9 @@ button.crown-satellite:hover .crown-star { scale: 1.4; filter: var(--art-tint) b
   to { opacity: 0; transform: scale(1.4); }
 }
 .crown[data-narrow='true'] .crown-leaf-name { max-width: 27vw; }
-.crown[data-narrow='true'] .crown-leaf-node { gap: 4px; padding-right: 5px; font-size: clamp(11px, 2.95vw, 18px); min-height: 38px; }
-.crown[data-narrow='true'] .crown-leaf-status { display: none; }
+.crown[data-narrow='true'] .crown-leaf-node { gap: 4px; padding-right: 6px; font-size: clamp(11px, 2.95vw, 18px); min-height: 44px; }
+.crown[data-narrow='true'] .crown-leaf-status { font-size: 0.85em; }
+.crown[data-narrow='true'] .crown-leaf-partial { width: 0.85em; height: 0.85em; }
 .crown[data-narrow='true'] .crown-branch-count { font-size: clamp(9px, 2.8vw, 16px); gap: 4px; padding-right: 4px; left: max(105%, calc(50% + 60px)); }
 .crown[data-narrow='true'] :is(.crown-map-world, .crown-level-scene) .crown-fiber { --core-width: 1.6px; --color-width: 3.2px; --halo-width: 13px; --thread-width: .55px; }
 .crown-overview[data-compact='true'] .crown-fiber-spine { --core-width: 1.85px; --color-width: 3.65px; --halo-width: 14px; --thread-width: .58px; }
@@ -521,12 +525,30 @@ button.crown-satellite:hover .crown-star { scale: 1.4; filter: var(--art-tint) b
 .crown-compact-worlds button .crown-world-sigil { width: 20px; }
 @media (max-width: 849px) {
   .crown { background-attachment: scroll; background-size: auto max(100dvh, 780px); }
+  .crown-back { min-height: 44px; }
   .crown-map-tools { padding: 5px 8px; }
   .crown-map-world .crown-map-tools { bottom: 10px; }
   .crown-map-overview .crown-map-tools { bottom: 13px; }
-  .crown-map-tools button:not(.crown-fit) { width: 33px; height: 33px; }
+  .crown-map-tools button:not(.crown-fit) { width: 40px; height: 40px; }
+  .crown-fit { min-height: 36px; }
   .crown-overview-heading { top: 8px; }
   .crown-detail-heading { padding-top: 14px; }
+}
+@media (max-width: 849px), (pointer: coarse) {
+  .crown-fiber-halo { filter: none; opacity: .16; }
+  .crown-fiber-color { filter: none; opacity: .45; }
+  .crown-fiber-core, .crown-fiber-flow, .crown-fiber-tip { filter: none; }
+  .crown-fiber-flow { display: none; }
+  .crown-orbits circle { filter: none; }
+  .crown-satellite .crown-star { filter: var(--art-tint) brightness(1.42); animation: none; }
+  .crown-medallion-star { filter: var(--art-tint) brightness(1.3); animation: none; }
+  .crown-medallion-engraving { filter: var(--art-tint) brightness(1.14); }
+  .crown-medallion-root .crown-medallion-engraving { filter: saturate(.77) brightness(1.23); }
+  .crown-world-sigil { filter: none; }
+  .crown-node .crown-sigil-facets { animation: none; }
+  .crown-map-tools { backdrop-filter: none; background: #06131ce6; }
+  .crown-frame { backdrop-filter: none; background: radial-gradient(ellipse at 51% 3%, color-mix(in srgb, var(--star-color) 9%, transparent), transparent 73%), #06111ce6; }
+  .crown-satellite::after { content: ''; position: absolute; inset: -6px; }
 }
 @media (max-width: 555px) {
   .crown-overview[data-can-add='true'] { --crown-map-top-space: 88px; }

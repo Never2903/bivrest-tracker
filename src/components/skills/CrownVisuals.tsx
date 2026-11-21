@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import type { CrownWorld } from '../../data/crownTree';
 import { branchSwipeStep, type FiberShape, type Point, type Space } from './crownGeometry';
@@ -46,21 +46,22 @@ export interface EnergyEdge extends FiberShape {
   pulse?: { id: string; delay: number; duration: number };
 }
 
-export function EnergyFibers({ space, edges }: { space: Space; edges: EnergyEdge[] }) {
+export function EnergyFibers({ space, edges, lightweight = false }: { space: Space; edges: EnergyEdge[]; lightweight?: boolean }) {
   return (
     <svg className="crown-fibers" width="100%" height="100%" viewBox={`0 0 ${space.width} ${space.height}`} preserveAspectRatio="none" aria-hidden="true">
       {edges.map((edge) => {
         const duration = edge.depth === 'spine' ? 940 : edge.depth === 'twig' ? 630 : 520;
         const flowTime = Math.max(1550, Math.min(4500, Math.round(Math.hypot(edge.to.x - edge.from.x, edge.to.y - edge.from.y) * 6.1)));
+        const showThreads = !lightweight ? (!edge.quiet || edge.depth !== 'leaf') : edge.depth === 'spine';
         return (
           <g key={edge.id} className={`crown-fiber crown-fiber-${edge.depth}`} data-primary={Boolean(edge.active)} data-quiet={Boolean(edge.quiet)}
             style={{ ...crownTone(edge.color, edge.light), '--trace-delay': `${edge.delay}ms`, '--trace-time': `${duration}ms`, '--flow-delay': `${edge.delay + duration / 2}ms`, '--flow-time': `${flowTime}ms` } as CSSProperties}>
-            {(!edge.quiet || edge.depth !== 'leaf') && edge.threads.map((path, index) => <path key={index} className={`crown-thread crown-thread-${index} crown-trace`} d={path} pathLength={1} />)}
+            {showThreads && edge.threads.map((path, index) => <path key={index} className={`crown-thread crown-thread-${index} crown-trace`} d={path} pathLength={1} />)}
             <path className="crown-fiber-halo crown-trace" d={edge.path} pathLength={1} />
             <path className="crown-fiber-color crown-trace" d={edge.path} pathLength={1} />
             <path className="crown-fiber-core crown-trace" d={edge.path} pathLength={1} />
             {edge.depth !== 'leaf' && <path className="crown-fiber-tip" d={edge.path} pathLength={1} />}
-            {!edge.quiet && <path className="crown-fiber-flow" d={edge.path} pathLength={1} />}
+            {!lightweight && !edge.quiet && <path className="crown-fiber-flow" d={edge.path} pathLength={1} />}
             {edge.pulse && <path key={edge.pulse.id} className="skill-level-current" d={edge.path} pathLength={1}
               style={{ '--level-up-delay': `${edge.pulse.delay}ms`, '--level-up-flight': `${edge.pulse.duration}ms` } as CSSProperties} />}
           </g>
@@ -122,15 +123,70 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
   const minimumZoom = overview ? 1 : .8;
   const maximumZoom = overview ? 2.8 : 1.45;
   const viewport = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(emptySize);
   const [camera, setCamera] = useState({ zoom: initialZoom, x: 0, y: 0 });
+  const cameraRef = useRef(camera);
+  const rafRef = useRef<number | null>(null);
+  const pendingCameraRef = useRef<{ zoom: number; x: number; y: number } | null>(null);
   const [dragging, setDragging] = useState(false);
-  const drag = useRef<{ id: number; x: number; y: number; origin: Point; swipe: boolean } | null>(null);
+  const drag = useRef<{ id: number; x: number; y: number; origin: { zoom: number; x: number; y: number }; swipe: boolean } | null>(null);
+  const pointers = useRef<Map<number, Point>>(new Map());
+  const pinch = useRef<{ dist: number; mid: Point; rect: { left: number; top: number }; origin: { zoom: number; x: number; y: number } } | null>(null);
   const suppressClick = useRef(false);
   const scale = scene ? Math.min(size.width / scene.width, size.height / scene.height) : 1;
   const width = scene ? scene.width * scale : size.width;
   const height = scene ? scene.height * scale : size.height;
-  const canDrag = overview || camera.zoom > 1;
+  const isZoomed = camera.zoom > 1.01;
+  const canDrag = overview || isZoomed;
+
+  useEffect(() => () => {
+    if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
+  }, []);
+
+  function applyTransform(next: { zoom: number; x: number; y: number }) {
+    cameraRef.current = next;
+    if (contentRef.current) {
+      contentRef.current.style.transform = `translate3d(${next.x}px, ${next.y}px, 0) scale(${next.zoom})`;
+    }
+  }
+
+  function commitCamera(next: { zoom: number; x: number; y: number }) {
+    cameraRef.current = next;
+    setCamera(next);
+  }
+
+  function commitPendingTransform() {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (pendingCameraRef.current) {
+      applyTransform(pendingCameraRef.current);
+      pendingCameraRef.current = null;
+    }
+  }
+
+  function scheduleCamera(next: { zoom: number; x: number; y: number }) {
+    pendingCameraRef.current = next;
+    if (rafRef.current !== null) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      const pending = pendingCameraRef.current;
+      if (!pending) return;
+      pendingCameraRef.current = null;
+      applyTransform(pending);
+    });
+  }
+
+  function flushCamera() {
+    commitPendingTransform();
+    const committed = cameraRef.current;
+    setCamera((previous) => (
+      previous.x === committed.x && previous.y === committed.y && previous.zoom === committed.zoom
+        ? previous : committed
+    ));
+  }
 
   useLayoutEffect(() => {
     const element = viewport.current;
@@ -147,9 +203,18 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
   }, []);
 
   useLayoutEffect(() => {
-    setCamera({ zoom: initialZoom, x: (size.width - width * initialZoom) / 2, y: (size.height - height * initialZoom) / 2 });
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    pendingCameraRef.current = null;
+    const next = { zoom: initialZoom, x: (size.width - width * initialZoom) / 2, y: (size.height - height * initialZoom) / 2 };
+    cameraRef.current = next;
+    setCamera(next);
     setDragging(false);
     drag.current = null;
+    pointers.current.clear();
+    pinch.current = null;
   }, [height, initialZoom, resetKey, size.height, size.width, width]);
 
   function constrain(position: Point, zoom: number) {
@@ -161,31 +226,71 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
   }
 
   function adjust(amount: number) {
-    setCamera((previous) => {
-      const zoom = Math.max(minimumZoom, Math.min(maximumZoom, Number((previous.zoom + amount).toFixed(2))));
-      const factor = zoom / previous.zoom;
-      const middleX = size.width / 2;
-      const middleY = size.height / 2;
-      return constrain({
-        x: middleX - (middleX - previous.x) * factor,
-        y: middleY - (middleY - previous.y) * factor,
-      }, zoom);
-    });
+    commitPendingTransform();
+    const previous = cameraRef.current;
+    const zoom = Math.max(minimumZoom, Math.min(maximumZoom, Number((previous.zoom + amount).toFixed(2))));
+    const factor = zoom / previous.zoom;
+    const middleX = size.width / 2;
+    const middleY = size.height / 2;
+    commitCamera(constrain({
+      x: middleX - (middleX - previous.x) * factor,
+      y: middleY - (middleY - previous.y) * factor,
+    }, zoom));
   }
 
   function reset() {
-    setCamera({ zoom: 1, x: (size.width - width) / 2, y: (size.height - height) / 2 });
+    commitPendingTransform();
+    commitCamera({ zoom: 1, x: (size.width - width) / 2, y: (size.height - height) / 2 });
   }
 
   function startDrag(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType === 'touch') {
+      pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pointers.current.size === 2) {
+        commitPendingTransform();
+        const [a, b] = Array.from(pointers.current.values());
+        const rect = event.currentTarget.getBoundingClientRect();
+        const dist = Math.hypot(b.x - a.x, b.y - a.y);
+        if (dist > 0) {
+          drag.current = null;
+          suppressClick.current = true;
+          setDragging(true);
+          pinch.current = {
+            dist,
+            mid: { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top },
+            rect: { left: rect.left, top: rect.top },
+            origin: cameraRef.current,
+          };
+        }
+        return;
+      }
+    }
     if (!event.isPrimary || event.button !== 0) return;
     suppressClick.current = false;
-    const swipe = !canDrag && event.pointerType === 'touch' && Boolean(onBranchStep);
-    if (!canDrag && !swipe) return;
-    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, origin: camera, swipe };
+    const touchPanAllowed = event.pointerType !== 'touch' || isZoomed;
+    const swipe = !isZoomed && event.pointerType === 'touch' && Boolean(onBranchStep);
+    if ((!canDrag || !touchPanAllowed) && !swipe) return;
+    commitPendingTransform();
+    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, origin: cameraRef.current, swipe };
   }
 
   function move(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType === 'touch' && pointers.current.has(event.pointerId)) {
+      pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pinch.current && pointers.current.size >= 2) {
+        const [a, b] = Array.from(pointers.current.values());
+        const dist = Math.hypot(b.x - a.x, b.y - a.y);
+        const midX = (a.x + b.x) / 2 - pinch.current.rect.left;
+        const midY = (a.y + b.y) / 2 - pinch.current.rect.top;
+        const nextZoom = Math.max(minimumZoom, Math.min(maximumZoom, Number((pinch.current.origin.zoom * (dist / pinch.current.dist)).toFixed(3))));
+        const factor = nextZoom / pinch.current.origin.zoom;
+        scheduleCamera(constrain({
+          x: midX - (pinch.current.mid.x - pinch.current.origin.x) * factor,
+          y: midY - (pinch.current.mid.y - pinch.current.origin.y) * factor,
+        }, nextZoom));
+        return;
+      }
+    }
     const start = drag.current;
     if (!start || start.id !== event.pointerId) return;
     const dx = event.clientX - start.x;
@@ -203,13 +308,22 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
       suppressClick.current = true;
       setDragging(true);
     }
-    setCamera(constrain({ x: start.origin.x + dx, y: start.origin.y + dy }, camera.zoom));
+    scheduleCamera(constrain({ x: start.origin.x + dx, y: start.origin.y + dy }, start.origin.zoom));
   }
 
   function stop(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType === 'touch') {
+      pointers.current.delete(event.pointerId);
+      if (pointers.current.size < 2 && pinch.current) {
+        pinch.current = null;
+        flushCamera();
+        setDragging(false);
+      }
+    }
     const start = drag.current;
     if (!start || start.id !== event.pointerId) return;
     drag.current = null;
+    if (!start.swipe) flushCamera();
     setDragging(false);
     if (!start.swipe || event.type !== 'pointerup') return;
     const step = branchSwipeStep(event.clientX - start.x, event.clientY - start.y, size.width);
@@ -234,7 +348,9 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
     const step = steps[event.key];
     if (!step || !canDrag) return;
     event.preventDefault();
-    setCamera((previous) => constrain({ x: previous.x + step.x, y: previous.y + step.y }, previous.zoom));
+    commitPendingTransform();
+    const previous = cameraRef.current;
+    commitCamera(constrain({ x: previous.x + step.x, y: previous.y + step.y }, previous.zoom));
   }
 
   function revealFocusedNode(event: FocusEvent<HTMLDivElement>) {
@@ -243,7 +359,9 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
     const bounds = region.getBoundingClientRect();
     const node = event.target.getBoundingClientRect();
     if (node.left >= bounds.left && node.right <= bounds.right && node.top >= bounds.top && node.bottom <= bounds.bottom) return;
-    setCamera((previous) => constrain({
+    commitPendingTransform();
+    const previous = cameraRef.current;
+    commitCamera(constrain({
       x: previous.x + bounds.left + (bounds.width - node.width) / 2 - node.left,
       y: previous.y + bounds.top + (bounds.height - node.height) / 2 - node.top,
     }, previous.zoom));
@@ -251,7 +369,7 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
 
   return (
     <div className={`crown-map crown-map-${mode}`} style={aspectRatio ? { '--crown-map-ratio': aspectRatio } as CSSProperties : undefined}>
-      <div ref={viewport} className="crown-viewport" data-draggable={canDrag} data-dragging={dragging}
+      <div ref={viewport} className="crown-viewport" data-draggable={canDrag} data-zoomed={isZoomed} data-dragging={dragging}
         role="region" aria-label={overview ? 'Карта Иггдрасиля' : 'Карта ветвей'} tabIndex={0}
         onKeyDown={panWithKeyboard} onFocusCapture={revealFocusedNode}
         onPointerDown={startDrag} onPointerMove={move} onPointerUp={stop} onPointerCancel={stop}
@@ -264,7 +382,7 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
           event.stopPropagation();
           suppressClick.current = false;
         }}>
-        <div className="crown-map-content" style={width ? { width, height, transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` } : undefined}>
+        <div ref={contentRef} className="crown-map-content" style={width ? { width, height, transform: `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.zoom})` } : undefined}>
           {children}
         </div>
       </div>

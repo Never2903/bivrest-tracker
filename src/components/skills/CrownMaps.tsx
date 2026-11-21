@@ -90,7 +90,7 @@ export function CrownOverview({ compact, worlds, levelUp, onWorld, onLibrary, on
       <MapViewport key={space.width} mode="overview" aspectRatio={layout.viewRatio} scene={expanded ? space : undefined} initialZoom={expanded && compact ? 1.9 : 1}
         milestone={levelUp && <LevelUpMark key={levelUp.id} event={levelUp} name={levelUp.name} className="crown-map-level-mark" delay={leveled ? worldArrival : 230} />}>
         {(expanded || !compact) && <ConstellationOrbits orbits={visibleOrbits} space={space} quiet={expanded} />}
-        <EnergyFibers space={space} edges={edges} />
+        <EnergyFibers space={space} edges={edges} lightweight={compact} />
         {!expanded && !compact && confluence && <span className="crown-confluence crown-reveal" style={anchorStyle(confluence, space, 86, 185)}><Star /></span>}
         <button type="button" className="crown-node crown-node-root crown-reveal" aria-label="Иггдрасиль — мои навыки" onClick={onLibrary}
           style={{ ...anchorStyle(root, space, rootSize, 35), ...rootTone }}>
@@ -188,7 +188,7 @@ export function CrownWorldMap({ narrow, world, worlds, branches, visibleLeaves, 
         { center: { x: 640, y: 430 }, radius: { x: 435, y: 327 }, tilt: -13, color: world.color },
         ...(branchAnchor ? [{ center: { x: 795, y: branchAnchor.y }, radius: { x: 269, y: 171 }, tilt: -12, color: world.color }] : []),
       ]} />}
-      <EnergyFibers space={space} edges={edges} />
+      <EnergyFibers space={space} edges={edges} lightweight={narrow} />
       <button type="button" className="crown-node crown-world-root crown-reveal" aria-label={`${world.title}: выбрать ветвь по умолчанию`}
         style={anchorStyle(anchor.root, space, narrow ? 123 : 284, 40)} onClick={onRoot}>
         <Medallion ornament={world.ornament} sigil={world.sigil} />
