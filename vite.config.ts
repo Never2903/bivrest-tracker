@@ -4,11 +4,13 @@ import { openAiMiddleware } from './server/openai.mjs';
 
 function assistant(): Plugin {
   const mount = ({ config, middlewares }: Pick<ViteDevServer, 'config' | 'middlewares'>) => {
-    const env = loadEnv(config.mode, config.envDir, ['CROWN_OPENAI_', 'CROWN_GEMINI_']);
+    const env = loadEnv(config.mode, config.envDir, ['CROWN_OPENAI_', 'CROWN_GEMINI_', 'CROWN_OPENROUTER_', 'CROWN_SYNTX_']);
     middlewares.use(openAiMiddleware({
       root: config.root,
       apiKey: env.CROWN_OPENAI_API_KEY, model: env.CROWN_OPENAI_MODEL,
       geminiApiKey: env.CROWN_GEMINI_API_KEY, geminiModel: env.CROWN_GEMINI_MODEL,
+      openRouterApiKey: env.CROWN_OPENROUTER_API_KEY, openRouterModel: env.CROWN_OPENROUTER_MODEL,
+      syntxApiKey: env.CROWN_SYNTX_API_KEY, syntxModel: env.CROWN_SYNTX_MODEL, syntxBaseUrl: env.CROWN_SYNTX_BASE_URL,
     }));
   };
   return {

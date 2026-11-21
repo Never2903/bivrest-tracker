@@ -1,0 +1,462 @@
+import { createHash } from 'node:crypto';
+import { EncryptJWT, jwtDecrypt } from 'jose';
+import {
+  conversationInput,
+  defaultGeminiModel,
+  defaultModel,
+  defaultOpenRouterModel,
+  defaultSyntxBaseUrl,
+  defaultSyntxModel,
+  invokeProvider,
+  keyProviders,
+  keyValidationError,
+  normalizeBaseUrl,
+  normalizeFreeModel,
+  normalizeModel,
+  readJson,
+  reply,
+  validKey,
+} from './assistant-core.mjs';
+
+const endpoint = '/api/assistant';
+const byokCookieName = 'crown_byok';
+const sessionSeconds = 8 * 60 * 60;
+const defaultDailyLimit = 40;
+
+function headerValue(headers, name) {
+  const value = headers?.[name] ?? headers?.[name.toLowerCase()];
+  if (Array.isArray(value)) return value[0];
+  return typeof value === 'string' ? value : undefined;
+}
+
+function parseList(raw, lowercase = false) {
+  if (typeof raw !== 'string') return new Set();
+  return new Set(
+    raw
+      .split(',')
+      .map((item) => (lowercase ? item.trim().toLowerCase() : item.trim()))
+      .filter(Boolean),
+  );
+}
+
+function parseDailyLimit(raw) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return defaultDailyLimit;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) return defaultDailyLimit;
+  if (parsed === 0) return 0;
+  return Math.min(1000, Math.max(1, Math.floor(parsed)));
+}
+
+function parseOriginContext(request) {
+  const headers = request.headers ?? {};
+  const secFetchSite = headerValue(headers, 'sec-fetch-site')?.trim().toLowerCase();
+  if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
+    return { allowed: false, secure: false, expectedOrigin: '' };
+  }
+  const forwardedProto = headerValue(headers, 'x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  const proto = forwardedProto === 'http' || forwardedProto === 'https'
+    ? forwardedProto
+    : (request.socket?.encrypted ? 'https' : 'http');
+  const forwardedHost = headerValue(headers, 'x-forwarded-host')?.split(',')[0]?.trim();
+  const rawHost = forwardedHost || headerValue(headers, 'host')?.trim() || '';
+  if (!rawHost || /[\s/\\]/.test(rawHost)) {
+    return { allowed: false, secure: proto === 'https', expectedOrigin: '' };
+  }
+  let expectedOrigin = '';
+  try {
+    expectedOrigin = new URL(`${proto}://${rawHost}`).origin;
+  } catch {
+    return { allowed: false, secure: proto === 'https', expectedOrigin: '' };
+  }
+  const origin = headerValue(headers, 'origin')?.trim();
+  if (request.method === 'POST' || request.method === 'DELETE') {
+    return { allowed: origin === expectedOrigin, secure: proto === 'https', expectedOrigin };
+  }
+  if (origin && origin !== expectedOrigin) {
+    return { allowed: false, secure: proto === 'https', expectedOrigin };
+  }
+  return { allowed: true, secure: proto === 'https', expectedOrigin };
+}
+
+function getBearerToken(request) {
+  const auth = headerValue(request.headers, 'authorization');
+  const match = auth?.match(/^Bearer\s+(\S+)$/i);
+  return match?.[1] ?? null;
+}
+
+async function readByokSession(request, cookieKey, userId) {
+  const empty = { keys: {}, config: {} };
+  if (!cookieKey) return empty;
+  const rawCookie = headerValue(request.headers, 'cookie') ?? '';
+  const token = rawCookie.match(/(?:^|;\s*)crown_byok=([^;]+)/)?.[1];
+  if (!token) return empty;
+  try {
+    const { payload } = await jwtDecrypt(token, cookieKey);
+    if (payload.sub !== userId || !payload.keys || typeof payload.keys !== 'object') return empty;
+    const rawKeys = payload.keys;
+    const keys = {};
+    for (const provider of keyProviders) {
+      const checked = validKey(rawKeys[provider], provider);
+      if (checked) keys[provider] = checked;
+    }
+    const config = {};
+    if (payload.config && typeof payload.config === 'object') {
+      const geminiModel = normalizeModel(payload.config.geminiModel, 'gemini', '');
+      const openRouterModel = normalizeFreeModel(payload.config.openRouterModel, '');
+      const syntxModel = normalizeFreeModel(payload.config.syntxModel, '');
+      const syntxBaseUrl = normalizeBaseUrl(payload.config.syntxBaseUrl);
+      if (geminiModel) config.geminiModel = geminiModel;
+      if (openRouterModel) config.openRouterModel = openRouterModel;
+      if (syntxModel) config.syntxModel = syntxModel;
+      if (syntxBaseUrl) config.syntxBaseUrl = syntxBaseUrl;
+    }
+    return { keys, config };
+  } catch {
+    return empty;
+  }
+}
+
+async function writeByokCookie(response, cookieKey, userId, sessionData, secure) {
+  const cleanKeys = {};
+  for (const provider of keyProviders) {
+    if (sessionData.keys[provider]) cleanKeys[provider] = sessionData.keys[provider];
+  }
+  const attrs = `Path=${endpoint}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
+  if (!Object.keys(cleanKeys).length) {
+    response.setHeader('Set-Cookie', `${byokCookieName}=; ${attrs}; Max-Age=0`);
+    return;
+  }
+  const cleanConfig = {};
+  if (cleanKeys.gemini && sessionData.config.geminiModel) cleanConfig.geminiModel = sessionData.config.geminiModel;
+  if (cleanKeys.openrouter && sessionData.config.openRouterModel) cleanConfig.openRouterModel = sessionData.config.openRouterModel;
+  if (cleanKeys.syntx && sessionData.config.syntxModel) cleanConfig.syntxModel = sessionData.config.syntxModel;
+  if (cleanKeys.syntx && sessionData.config.syntxBaseUrl) cleanConfig.syntxBaseUrl = sessionData.config.syntxBaseUrl;
+
+  const payload = Object.keys(cleanConfig).length ? { keys: cleanKeys, config: cleanConfig } : { keys: cleanKeys };
+  const token = await new EncryptJWT(payload)
+    .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
+    .setSubject(userId)
+    .setIssuedAt()
+    .setExpirationTime(`${sessionSeconds}s`)
+    .encrypt(cookieKey);
+  response.setHeader('Set-Cookie', `${byokCookieName}=${token}; ${attrs}; Max-Age=${sessionSeconds}`);
+}
+
+export function createVercelAssistantHandler(options = {}) {
+  const env = options.env ?? process.env;
+  const supabaseUrl = (options.supabaseUrl ?? env.SUPABASE_URL ?? env.VITE_SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
+  const supabasePublishableKey = (options.supabasePublishableKey ?? env.SUPABASE_PUBLISHABLE_KEY ?? env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '').trim();
+  const configured = {
+    openai: validKey(options.apiKey ?? env.CROWN_OPENAI_API_KEY, 'openai'),
+    gemini: validKey(options.geminiApiKey ?? env.CROWN_GEMINI_API_KEY, 'gemini'),
+    openrouter: validKey(options.openRouterApiKey ?? env.CROWN_OPENROUTER_API_KEY, 'openrouter'),
+    syntx: validKey(options.syntxApiKey ?? env.CROWN_SYNTX_API_KEY, 'syntx'),
+  };
+  const rawGeminiModel = options.geminiModel ?? env.CROWN_GEMINI_MODEL;
+  const model = normalizeModel(options.model ?? env.CROWN_OPENAI_MODEL, 'gpt', defaultModel);
+  const geminiModel = normalizeModel(rawGeminiModel, 'gemini', defaultGeminiModel);
+  const openRouterModel = normalizeFreeModel(options.openRouterModel ?? env.CROWN_OPENROUTER_MODEL, defaultOpenRouterModel);
+  const syntxModel = normalizeFreeModel(options.syntxModel ?? env.CROWN_SYNTX_MODEL, defaultSyntxModel);
+  const syntxBaseUrl = normalizeBaseUrl(options.syntxBaseUrl ?? env.CROWN_SYNTX_BASE_URL, defaultSyntxBaseUrl) ?? defaultSyntxBaseUrl;
+  const allowedEmails = parseList(options.allowedEmails ?? env.CROWN_AI_ALLOWED_EMAILS, true);
+  const allowedUsers = parseList(options.allowedUsers ?? env.CROWN_AI_ALLOWED_USERS, false);
+  const dailyLimit = parseDailyLimit(options.dailyLimit ?? env.CROWN_AI_DAILY_LIMIT);
+  const sessionSecret = (options.sessionSecret ?? env.CROWN_SESSION_SECRET ?? '').trim();
+  const cookieKey = sessionSecret ? createHash('sha256').update(sessionSecret).digest() : null;
+  const fetchImpl = options.fetchImpl ?? fetch;
+
+  async function verifySupabaseUser(token) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8_000);
+    try {
+      const response = await fetchImpl(`${supabaseUrl}/auth/v1/user`, {
+        method: 'GET',
+        headers: {
+          apikey: supabasePublishableKey,
+          Authorization: `Bearer ${token}`,
+        },
+        redirect: 'error',
+        signal: controller.signal,
+      });
+      if (response.status === 401 || response.status === 403) {
+        return { ok: false, status: 401, code: 'auth_required', error: 'Сессия истекла. Войдите в аккаунт в настройках синхронизации.' };
+      }
+      if (!response.ok) {
+        return { ok: false, status: 503, error: 'Не удалось проверить вход через Supabase. Попробуйте ещё раз.' };
+      }
+      const user = await response.json().catch(() => null);
+      if (!user || typeof user.id !== 'string' || !user.id) {
+        return { ok: false, status: 401, code: 'auth_required', error: 'Войдите в аккаунт в настройках синхронизации, чтобы пользоваться ИИ-помощником.' };
+      }
+      return {
+        ok: true,
+        user: {
+          id: user.id,
+          email: typeof user.email === 'string' ? user.email.trim().toLowerCase() : '',
+        },
+      };
+    } catch {
+      return { ok: false, status: 503, error: 'Не удалось связаться с Supabase для проверки входа.' };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function callQuotaRpc(rpcName, token) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8_000);
+    try {
+      const response = await fetchImpl(`${supabaseUrl}/rest/v1/rpc/${rpcName}`, {
+        method: 'POST',
+        headers: {
+          apikey: supabasePublishableKey,
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ p_limit: dailyLimit }),
+        redirect: 'error',
+        signal: controller.signal,
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data || typeof data !== 'object') return null;
+      if (typeof data.used !== 'number' || typeof data.limit !== 'number' || typeof data.remaining !== 'number') return null;
+      return data;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function normalizeQuota(data) {
+    if (!data) return undefined;
+    return { limit: data.limit, used: data.used, remaining: data.remaining };
+  }
+
+  async function handle(request, response, explicitPath) {
+    const path = explicitPath ?? (request.url?.split('?')[0] || endpoint);
+    const { allowed: originAllowed, secure, expectedOrigin } = parseOriginContext(request);
+    if (!originAllowed) {
+      return reply(response, 403, { error: 'Помощник доступен только из этого приложения.' });
+    }
+    if (request.method === 'POST') {
+      const contentType = headerValue(request.headers, 'content-type')?.split(';')[0]?.trim().toLowerCase();
+      if (contentType !== 'application/json') {
+        return reply(response, 415, { error: 'Нужен запрос в формате JSON.' });
+      }
+    }
+
+    const token = getBearerToken(request);
+    if (!token) {
+      return reply(response, 401, {
+        error: 'Войдите в аккаунт в настройках синхронизации, чтобы пользоваться ИИ-помощником.',
+        code: 'auth_required',
+      });
+    }
+    if (!supabaseUrl || !supabasePublishableKey) {
+      return reply(response, 503, { error: 'На сервере не настроена проверка входа Supabase.' });
+    }
+
+    const auth = await verifySupabaseUser(token);
+    if (!auth.ok) {
+      return reply(response, auth.status, auth.code ? { error: auth.error, code: auth.code } : { error: auth.error });
+    }
+
+    const { user } = auth;
+    const allowlisted = allowedUsers.has(user.id) || (Boolean(user.email) && allowedEmails.has(user.email));
+    const hasServerKeys = allowlisted && keyProviders.some((provider) => Boolean(configured[provider]));
+    const byokSession = await readByokSession(request, cookieKey, user.id);
+
+    const activeModels = () => ({
+      gemini: byokSession.config.geminiModel ?? geminiModel,
+      openrouter: byokSession.config.openRouterModel ?? openRouterModel,
+      syntx: byokSession.config.syntxModel ?? syntxModel,
+    });
+    const activeSyntxBaseUrl = () => byokSession.config.syntxBaseUrl ?? syntxBaseUrl;
+
+    const buildStatus = (quota) => {
+      const keyMode = (provider) => (byokSession.keys[provider] ? 'session' : allowlisted && configured[provider] ? 'environment' : 'none');
+      return {
+        mode: keyMode('openai'),
+        openai: keyMode('openai'),
+        gemini: keyMode('gemini'),
+        openrouter: keyMode('openrouter'),
+        syntx: keyMode('syntx'),
+        chatgpt: 'unsupported',
+        byokEnabled: Boolean(cookieKey),
+        models: activeModels(),
+        syntxBaseUrl: activeSyntxBaseUrl(),
+        ...(quota ? { quota } : {}),
+      };
+    };
+
+    if (path === `${endpoint}/key`) {
+      const body = request.method === 'POST' ? await readJson(request) : null;
+      const urlObj = new URL(request.url ?? path, 'http://localhost');
+      const provider = urlObj.searchParams.get('provider') ?? body?.provider ?? 'openai';
+      if (!keyProviders.includes(provider)) {
+        return reply(response, 400, { error: 'Неизвестный поставщик.' });
+      }
+      if (request.method === 'DELETE') {
+        if (cookieKey) {
+          delete byokSession.keys[provider];
+          if (provider === 'gemini') delete byokSession.config.geminiModel;
+          if (provider === 'openrouter') delete byokSession.config.openRouterModel;
+          if (provider === 'syntx') {
+            delete byokSession.config.syntxModel;
+            delete byokSession.config.syntxBaseUrl;
+          }
+          await writeByokCookie(response, cookieKey, user.id, byokSession, secure);
+        }
+        const quota = hasServerKeys && dailyLimit > 0 ? normalizeQuota(await callQuotaRpc('get_crown_ai_quota', token)) : undefined;
+        return reply(response, 200, buildStatus(quota));
+      }
+      if (request.method !== 'POST') {
+        return reply(response, 405, { error: 'Действие не поддерживается.' });
+      }
+      if (!cookieKey) {
+        return reply(response, 503, { error: 'Личные API-ключи отключены на сервере. Добавьте переменную CROWN_SESSION_SECRET.' });
+      }
+      const key = validKey(body?.key, provider);
+      if (!key) {
+        return reply(response, 400, { error: keyValidationError(body?.key, provider) });
+      }
+
+      let parsedBaseUrl;
+      if (provider === 'syntx' && typeof body?.baseUrl === 'string' && body.baseUrl.trim()) {
+        parsedBaseUrl = normalizeBaseUrl(body.baseUrl);
+        if (!parsedBaseUrl) {
+          return reply(response, 400, { error: 'Укажите корректный HTTPS-адрес Base URL (например, https://api.syntx.ai/v1). Локальные и IP-адреса не поддерживаются.' });
+        }
+      }
+
+      let chosenModel;
+      if (typeof body?.model === 'string' && body.model.trim()) {
+        if (provider === 'gemini') {
+          chosenModel = normalizeModel(body.model, 'gemini', '');
+          if (!chosenModel) return reply(response, 400, { error: 'Укажите корректное имя модели Gemini (например, gemini-3.8-flash или gemini-2.5-flash).' });
+        } else if (provider === 'openrouter' || provider === 'syntx') {
+          chosenModel = normalizeFreeModel(body.model, '');
+          if (!chosenModel) return reply(response, 400, { error: 'Укажите корректный идентификатор модели без пробелов.' });
+        }
+      }
+
+      byokSession.keys[provider] = key;
+      if (provider === 'gemini') {
+        if (chosenModel) byokSession.config.geminiModel = chosenModel;
+        else delete byokSession.config.geminiModel;
+      } else if (provider === 'openrouter') {
+        if (chosenModel) byokSession.config.openRouterModel = chosenModel;
+        else delete byokSession.config.openRouterModel;
+      } else if (provider === 'syntx') {
+        if (chosenModel) byokSession.config.syntxModel = chosenModel;
+        else delete byokSession.config.syntxModel;
+        if (parsedBaseUrl) byokSession.config.syntxBaseUrl = parsedBaseUrl;
+        else delete byokSession.config.syntxBaseUrl;
+      }
+
+      await writeByokCookie(response, cookieKey, user.id, byokSession, secure);
+      const quota = hasServerKeys && dailyLimit > 0 ? normalizeQuota(await callQuotaRpc('get_crown_ai_quota', token)) : undefined;
+      return reply(response, 200, buildStatus(quota));
+    }
+
+    if (path !== endpoint) {
+      return reply(response, 404, { error: 'Маршрут помощника не найден.' });
+    }
+
+    if (request.method === 'GET') {
+      const quota = hasServerKeys && dailyLimit > 0 ? normalizeQuota(await callQuotaRpc('get_crown_ai_quota', token)) : undefined;
+      return reply(response, 200, buildStatus(quota));
+    }
+
+    if (request.method !== 'POST') {
+      return reply(response, 405, { error: 'Действие не поддерживается.' });
+    }
+
+    const body = await readJson(request);
+    const provider = body?.provider ?? 'openai';
+    if (provider === 'chatgpt') {
+      return reply(response, 400, { error: 'Вход через план ChatGPT доступен только в локальной версии «Кроны». Выберите другой сервис.' });
+    }
+    if (!keyProviders.includes(provider)) {
+      return reply(response, 400, { error: 'Неизвестный поставщик.' });
+    }
+
+    const input = conversationInput(body);
+    if (!input) {
+      return reply(response, 400, { error: 'Вопрос или контекст не удалось прочитать. Попробуйте сократить текст.' });
+    }
+
+    const byokKey = byokSession.keys[provider];
+    const serverKey = allowlisted ? configured[provider] : undefined;
+    const usingServerKey = !byokKey && Boolean(serverKey);
+    const key = byokKey ?? serverKey;
+    if (!key) {
+      return reply(response, 503, { error: 'Сначала подключите выбранный сервис.' });
+    }
+
+    let quota;
+    if (usingServerKey && dailyLimit > 0) {
+      const quotaData = await callQuotaRpc('consume_crown_ai_quota', token);
+      if (!quotaData || typeof quotaData.allowed !== 'boolean') {
+        return reply(response, 503, { error: 'Не удалось проверить дневной лимит ИИ. Примените миграцию базы данных в Supabase.' });
+      }
+      quota = normalizeQuota(quotaData);
+      if (!quotaData.allowed) {
+        return reply(response, 429, {
+          error: 'Достигнут дневной лимит запросов к серверному ИИ. Вы можете подключить свой API-ключ или вернуться завтра.',
+          quota,
+        });
+      }
+    }
+
+    if (response.destroyed) return;
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    response.once?.('close', stop);
+    const timer = setTimeout(stop, provider === 'gemini' ? 40_000 : 35_000);
+    try {
+      const models = activeModels();
+      const customGeminiModel = Boolean(
+        byokSession.config.geminiModel
+        || (typeof rawGeminiModel === 'string' && rawGeminiModel.trim() && rawGeminiModel.trim() !== defaultGeminiModel),
+      );
+      const result = await invokeProvider({
+        provider,
+        key,
+        input,
+        model,
+        geminiModel: models.gemini,
+        customGeminiModel,
+        openRouterModel: models.openrouter,
+        syntxModel: models.syntx,
+        syntxBaseUrl: activeSyntxBaseUrl(),
+        referer: expectedOrigin,
+        plan: false,
+        fetchImpl,
+        signal: controller.signal,
+      });
+      if (result.status === 200 && quota) {
+        return reply(response, 200, { ...result.payload, quota });
+      }
+      return reply(response, result.status, result.payload);
+    } catch {
+      return reply(response, controller.signal.aborted ? 504 : 502, {
+        error: controller.signal.aborted
+          ? 'Помощник не успел ответить. Попробуйте снова.'
+          : 'Не удалось связаться с сервисом. Проверьте подключение и попробуйте снова.',
+      });
+    } finally {
+      clearTimeout(timer);
+      response.off?.('close', stop);
+    }
+  }
+
+  return (request, response, explicitPath) => (
+    handle(request, response, explicitPath).catch(() => reply(response, 500, { error: 'Не удалось обработать запрос к помощнику.' }))
+  );
+}
+
+export function handleVercelAssistant(request, response, path) {
+  return createVercelAssistantHandler()(request, response, path);
+}

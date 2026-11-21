@@ -5,5 +5,10 @@ export function openAiMiddleware(options?: {
   model?: string;
   geminiApiKey?: string;
   geminiModel?: string;
+  openRouterApiKey?: string;
+  openRouterModel?: string;
+  syntxApiKey?: string;
+  syntxModel?: string;
+  syntxBaseUrl?: string;
   root?: string;
 }): Connect.NextHandleFunction;

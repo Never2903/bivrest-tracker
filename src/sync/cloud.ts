@@ -286,6 +286,16 @@ export async function cloudSignOut() {
   } catch { return 'Не удалось выйти из аккаунта. Попробуйте ещё раз.'; }
 }
 
+export async function getCloudAccessToken(): Promise<string | null> {
+  if (!client) return null;
+  try {
+    const { data } = await client.auth.getSession();
+    return data.session?.access_token ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function syncNow() {
   if (current && !current.conflict) schedule(current, 0);
 }
