@@ -114,6 +114,12 @@ export function getHabitTodayState(habit: Habit, date: string): 'off' | 'ready' 
   return getHabitMark(habit, date) ?? (isRecoveryOpportunity(habit, date) ? 'recovery' : 'ready');
 }
 
+export function getNextPlannedHabit(habits: Habit[], date: string): (Habit & { plan: HabitPlan }) | undefined {
+  const ready = habits.filter((habit): habit is Habit & { plan: HabitPlan } =>
+    Boolean(habit.plan) && isHabitDue(habit, date) && !getHabitMark(habit, date));
+  return ready.find((habit) => isRecoveryOpportunity(habit, date)) ?? ready[0];
+}
+
 export function getHabitTrajectory(habits: Habit[], today: string, days = 30, end = today) {
   let full = 0;
   let minimum = 0;

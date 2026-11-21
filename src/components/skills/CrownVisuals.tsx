@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import type { FiberShape, Point, Space } from './crownGeometry';
 
@@ -63,7 +63,7 @@ export function EnergyFibers({ space, edges }: { space: Space; edges: EnergyEdge
         return (
           <g key={edge.id} className={`crown-fiber crown-fiber-${edge.depth}`} data-primary={Boolean(edge.active)} data-quiet={Boolean(edge.quiet)}
             style={{ ...crownTone(edge.color, edge.light), '--trace-delay': `${edge.delay}ms`, '--trace-time': `${duration}ms`, '--flow-delay': `${edge.delay + duration / 2}ms`, '--flow-time': `${flowTime}ms` } as CSSProperties}>
-            {edge.threads.map((path, index) => <path key={index} className={`crown-thread crown-thread-${index} crown-trace`} d={path} pathLength={1} />)}
+            {(!edge.quiet || edge.depth !== 'leaf') && edge.threads.map((path, index) => <path key={index} className={`crown-thread crown-thread-${index} crown-trace`} d={path} pathLength={1} />)}
             <path className="crown-fiber-halo crown-trace" d={edge.path} pathLength={1} />
             <path className="crown-fiber-color crown-trace" d={edge.path} pathLength={1} />
             <path className="crown-fiber-core crown-trace" d={edge.path} pathLength={1} />
@@ -85,16 +85,17 @@ export interface CrownOrbit {
   color?: string;
 }
 
-export function ConstellationOrbits({ orbits, space }: { orbits: CrownOrbit[]; space: Space }) {
+export function ConstellationOrbits({ orbits, space, quiet = false }: { orbits: CrownOrbit[]; space: Space; quiet?: boolean }) {
+  const dots = quiet ? 9 : 14;
   return (
-    <svg className="crown-orbits" width="100%" height="100%" viewBox={`0 0 ${space.width} ${space.height}`} preserveAspectRatio="none" aria-hidden="true">
+    <svg className="crown-orbits" data-quiet={quiet} width="100%" height="100%" viewBox={`0 0 ${space.width} ${space.height}`} preserveAspectRatio="none" aria-hidden="true">
       {orbits.map(({ center, radius, tilt = 0, color }, index) => (
         <g key={index} transform={`translate(${center.x} ${center.y}) rotate(${tilt})`} style={{ color }}>
           <ellipse rx={radius.x} ry={radius.y} />
           <ellipse rx={radius.x * .94} ry={radius.y * .93} />
           <ellipse rx={radius.x * .82} ry={radius.y * .84} />
-          {Array.from({ length: 14 }, (_, slot) => {
-            const angle = (slot * .47 + index * 1.9) % (2 * Math.PI);
+          {Array.from({ length: dots }, (_, slot) => {
+            const angle = (slot * (quiet ? .71 : .47) + index * 1.9) % (2 * Math.PI);
             const distance = slot % 5 === 0 ? .94 : 1;
             return <circle key={slot} cx={Math.cos(angle) * radius.x * distance} cy={Math.sin(angle) * radius.y * distance} r={slot % 4 === 0 ? 1.55 : .77} />;
           })}
@@ -104,72 +105,161 @@ export function ConstellationOrbits({ orbits, space }: { orbits: CrownOrbit[]; s
   );
 }
 
-const minimumZoom = .8;
-const maximumZoom = 1.45;
+const emptySize = { width: 0, height: 0 };
 
 interface MapViewportProps {
   mode: 'overview' | 'world';
   aspectRatio?: number;
+  scene?: Space;
+  initialZoom?: number;
   children: ReactNode;
   milestone?: ReactNode;
+  resetKey?: number;
 }
 
-export function MapViewport({ children, mode, aspectRatio, milestone }: MapViewportProps) {
-  const [zoom, setZoom] = useState(1);
-  const [position, setPosition] = useState({ x: 0, y: 0 });
+function boundOffset(offset: number, viewport: number, content: number, padding: number) {
+  const gap = viewport - content;
+  const start = Math.min(0, gap) + Math.max(0, gap) / 2;
+  const end = Math.max(0, gap) / 2;
+  return Math.min(end + padding, Math.max(start - padding, offset));
+}
+
+export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 1, milestone, resetKey }: MapViewportProps) {
+  const overview = mode === 'overview';
+  const minimumZoom = overview ? 1 : .8;
+  const maximumZoom = overview ? 2.8 : 1.45;
+  const viewport = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState(emptySize);
+  const [camera, setCamera] = useState({ zoom: initialZoom, x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
-  const drag = useRef<{ origin: Point; start: Point; moved: boolean } | null>(null);
+  const drag = useRef<{ id: number; x: number; y: number; origin: Point } | null>(null);
+  const suppressClick = useRef(false);
+  const scale = scene ? Math.min(size.width / scene.width, size.height / scene.height) : 1;
+  const width = scene ? scene.width * scale : size.width;
+  const height = scene ? scene.height * scale : size.height;
+  const canDrag = overview || camera.zoom > 1;
+
+  useLayoutEffect(() => {
+    const element = viewport.current;
+    if (!element) return;
+    const measure = () => {
+      const { clientWidth, clientHeight } = element;
+      setSize((previous) => previous.width === clientWidth && previous.height === clientHeight
+        ? previous : { width: clientWidth, height: clientHeight });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    setCamera({ zoom: initialZoom, x: (size.width - width * initialZoom) / 2, y: (size.height - height * initialZoom) / 2 });
+    setDragging(false);
+    drag.current = null;
+    suppressClick.current = false;
+  }, [height, initialZoom, resetKey, size.height, size.width, width]);
+
+  function constrain(position: Point, zoom: number) {
+    return {
+      zoom,
+      x: boundOffset(position.x, size.width, width * zoom, overview ? size.width * .10 : 0),
+      y: boundOffset(position.y, size.height, height * zoom, overview ? size.height * .10 : 0),
+    };
+  }
 
   function adjust(amount: number) {
-    const next = Math.max(minimumZoom, Math.min(maximumZoom, Number((zoom + amount).toFixed(2))));
-    setZoom(next);
-    if (next <= 1) setPosition({ x: 0, y: 0 });
-  }
-
-  function reset() {
-    setZoom(1);
-    setPosition({ x: 0, y: 0 });
-  }
-
-  function startDrag(event: PointerEvent<HTMLDivElement>) {
-    if (zoom <= 1 || event.button !== 0 || (event.target as HTMLElement).closest('button, a')) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { origin: position, start: { x: event.clientX, y: event.clientY }, moved: false };
-  }
-
-  function move(event: PointerEvent<HTMLDivElement>) {
-    if (!drag.current) return;
-    const distanceX = event.clientX - drag.current.start.x;
-    const distanceY = event.clientY - drag.current.start.y;
-    if (!drag.current.moved && Math.hypot(distanceX, distanceY) < 4) return;
-    drag.current.moved = true;
-    if (!dragging) setDragging(true);
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const limitX = bounds.width * (zoom - .9) * .5;
-    const limitY = bounds.height * (zoom - .9) * .5;
-    setPosition({
-      x: Math.max(-limitX, Math.min(limitX, drag.current.origin.x + distanceX)),
-      y: Math.max(-limitY, Math.min(limitY, drag.current.origin.y + distanceY)),
+    setCamera((previous) => {
+      const zoom = Math.max(minimumZoom, Math.min(maximumZoom, Number((previous.zoom + amount).toFixed(2))));
+      const factor = zoom / previous.zoom;
+      const middleX = size.width / 2;
+      const middleY = size.height / 2;
+      return constrain({
+        x: middleX - (middleX - previous.x) * factor,
+        y: middleY - (middleY - previous.y) * factor,
+      }, zoom);
     });
   }
 
-  function stop() {
+  function reset() {
+    setCamera({ zoom: 1, x: (size.width - width) / 2, y: (size.height - height) / 2 });
+  }
+
+  function startDrag(event: PointerEvent<HTMLDivElement>) {
+    if (!event.isPrimary || event.button !== 0) return;
+    suppressClick.current = false;
+    if (!canDrag) return;
+    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, origin: camera };
+  }
+
+  function move(event: PointerEvent<HTMLDivElement>) {
+    const start = drag.current;
+    if (!start || start.id !== event.pointerId) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (!suppressClick.current) {
+      if (Math.hypot(dx, dy) < 6) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      suppressClick.current = true;
+      setDragging(true);
+    }
+    setCamera(constrain({ x: start.origin.x + dx, y: start.origin.y + dy }, camera.zoom));
+  }
+
+  function stop(event: PointerEvent<HTMLDivElement>) {
+    if (drag.current?.id !== event.pointerId) return;
     drag.current = null;
     setDragging(false);
   }
 
+  function panWithKeyboard(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.target !== event.currentTarget) return;
+    const steps: Record<string, Point> = {
+      ArrowLeft: { x: 58, y: 0 },
+      ArrowRight: { x: -58, y: 0 },
+      ArrowUp: { x: 0, y: 58 },
+      ArrowDown: { x: 0, y: -58 },
+    };
+    const step = steps[event.key];
+    if (!step || !canDrag) return;
+    event.preventDefault();
+    setCamera((previous) => constrain({ x: previous.x + step.x, y: previous.y + step.y }, previous.zoom));
+  }
+
+  function revealFocusedNode(event: FocusEvent<HTMLDivElement>) {
+    const region = event.currentTarget;
+    if (event.target === region || !event.target.matches(':focus-visible')) return;
+    const bounds = region.getBoundingClientRect();
+    const node = event.target.getBoundingClientRect();
+    if (node.left >= bounds.left && node.right <= bounds.right && node.top >= bounds.top && node.bottom <= bounds.bottom) return;
+    setCamera((previous) => constrain({
+      x: previous.x + bounds.left + (bounds.width - node.width) / 2 - node.left,
+      y: previous.y + bounds.top + (bounds.height - node.height) / 2 - node.top,
+    }, previous.zoom));
+  }
+
   return (
     <div className={`crown-map crown-map-${mode}`} style={aspectRatio ? { '--crown-map-ratio': aspectRatio } as CSSProperties : undefined}>
-      <div className="crown-viewport" data-zoomed={zoom > 1} data-dragging={dragging} onPointerDown={startDrag} onPointerMove={move} onPointerUp={stop} onPointerCancel={stop} onLostPointerCapture={stop}>
-        <div className="crown-map-content" style={{ transform: `translate(${position.x}px, ${position.y}px) scale(${zoom})` }}>
+      <div ref={viewport} className="crown-viewport" data-draggable={canDrag} data-dragging={dragging}
+        role="region" aria-label={overview ? 'Карта Иггдрасиля' : 'Карта ветвей'} tabIndex={0}
+        onKeyDown={panWithKeyboard} onFocusCapture={revealFocusedNode}
+        onPointerDown={startDrag} onPointerMove={move} onPointerUp={stop} onPointerCancel={stop}
+        onPointerLeave={stop} onLostPointerCapture={stop}
+        onClickCapture={(event) => {
+          if (!suppressClick.current || event.detail === 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          suppressClick.current = false;
+        }}>
+        <div className="crown-map-content" style={width ? { width, height, transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` } : undefined}>
           {children}
         </div>
       </div>
       {milestone}
       <div className="crown-map-tools" role="group" aria-label="Масштаб карты">
         <div className="crown-zoom-buttons">
-          <button type="button" onClick={() => adjust(-.15)} aria-label="Уменьшить масштаб" disabled={zoom <= minimumZoom}><Minus size={19} aria-hidden="true" /></button>
-          <button type="button" onClick={() => adjust(.15)} aria-label="Увеличить масштаб" disabled={zoom >= maximumZoom}><Plus size={19} aria-hidden="true" /></button>
+          <button type="button" onClick={() => adjust(-.15)} aria-label="Уменьшить масштаб" disabled={camera.zoom <= minimumZoom}><Minus size={19} aria-hidden="true" /></button>
+          <button type="button" onClick={() => adjust(.15)} aria-label="Увеличить масштаб" disabled={camera.zoom >= maximumZoom}><Plus size={19} aria-hidden="true" /></button>
         </div>
         {mode === 'overview' ? (
           <button type="button" className="crown-fit" onClick={reset}>Вся карта</button>
@@ -181,7 +271,7 @@ export function MapViewport({ children, mode, aspectRatio, milestone }: MapViewp
             </svg>
           </button>
         )}
-        <output className="sr-only" aria-live="polite">Масштаб {Math.round(zoom * 100)}%</output>
+        <output className="sr-only" aria-live="polite">Масштаб {Math.round(camera.zoom * 100)}%</output>
       </div>
     </div>
   );

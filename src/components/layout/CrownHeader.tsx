@@ -33,8 +33,8 @@ export function CrownHeader({ active, onNavigate }: CrownHeaderProps) {
         </nav>
         <div className="atlas-header-actions">
           {demo && <span className="atlas-demo badge" title="Демонстрационные данные">Демо</span>}
-          <button type="button" className="atlas-assistant action action-violet" aria-label="Помощник GPT" title="Помощник GPT" onClick={() => openAssistant()}>
-            <Sparkles size={17} aria-hidden="true" /><span>GPT</span>
+          <button type="button" className="atlas-assistant action action-violet" aria-label="ИИ-помощник" title="ИИ-помощник" onClick={() => openAssistant()}>
+            <Sparkles size={17} aria-hidden="true" /><span>ИИ</span>
           </button>
           <button type="button" className="atlas-command action" aria-label="Поиск и команды" title="Поиск и команды · Ctrl K" onClick={() => openCommands(true)}>
             <Search size={16} aria-hidden="true" /><kbd aria-hidden="true">Ctrl K</kbd>

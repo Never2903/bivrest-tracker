@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { createSeedData } from '../data/seedData';
-import { buildCrownWorlds, CROWN_BRANCH_LIMIT, CROWN_WORLDS, createsCrownCycle, crownPrerequisite, findCrownNode, findCrownSkill, findCrownTemplate, getCrownProgress, getCrownSkillSphere, type CrownWorldEdit, type WorldId } from '../data/crownTree';
+import { buildCrownWorlds, CROWN_BRANCH_LIMIT, CROWN_WORLD_TEMPLATES, createsCrownCycle, crownPrerequisite, findCrownNode, findCrownSkill, findCrownTemplate, getActiveCrownWorldTemplates, getCrownProgress, getCrownSkillSphere, type CrownWorldEdit, type WorldId } from '../data/crownTree';
 import type { AssistantSkillContext } from '../data/assistant';
 import {
   DailyCheckIn,
@@ -197,6 +197,7 @@ export interface ApexState extends WorkspaceData {
   // UI состояние (не сохраняется в localStorage при необходимости или сбрасывается при старте)
   activeScreen: ScreenId;
   activeFocusTaskId: string | null;
+  habitFocusRequested: boolean;
   isCommandPaletteOpen: boolean;
   isSettingsOpen: boolean;
   assistant: { skill?: AssistantSkillContext } | null;
@@ -206,6 +207,7 @@ export interface ApexState extends WorkspaceData {
   // Навигация и модалки
   setActiveScreen: (screen: ScreenId) => void;
   setActiveFocusTask: (taskId: string | null) => void;
+  openHabitFocus: () => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
   openAssistant: (skill?: AssistantSkillContext) => void;
@@ -214,6 +216,7 @@ export interface ApexState extends WorkspaceData {
   clearNotice: (id: string) => void;
   setTheme: (theme: Theme) => void;
   renameProfile: (name: string) => void;
+  pinActivity: (id: SphereId | null) => void;
 
   // Сферы жизни
   addSphere: (sphere: Omit<LifeSphere, 'id'>) => void;
@@ -225,6 +228,8 @@ export interface ApexState extends WorkspaceData {
   saveSkill: (input: SkillEdit, target?: SkillTarget) => { ok: true; skill: Skill } | { ok: false; error: string };
   setSkillArchived: (target: SkillTarget, archived: boolean) => ActionResult;
   deleteSkill: (target: SkillTarget) => ActionResult;
+  addCrownWorld: (id: WorldId) => boolean;
+  removeCrownWorld: (id: WorldId) => boolean;
   saveCrownWorld: (id: WorldId, edit: CrownWorldEdit) => ActionResult;
   logSkillPractice: (skillId: string, xpGained: number, source: string, date?: string) => void;
 
@@ -262,14 +267,16 @@ export const useApexStore = create<ApexState>()(
 
       activeScreen: 'dashboard',
       activeFocusTaskId: null,
+      habitFocusRequested: false,
       isCommandPaletteOpen: false,
       isSettingsOpen: false,
       assistant: null,
       notice: null,
       skillLevelUps: [],
 
-      setActiveScreen: (screen) => set({ activeScreen: screen }),
+      setActiveScreen: (screen) => set({ activeScreen: screen, habitFocusRequested: false }),
       setActiveFocusTask: (taskId) => set({ activeFocusTaskId: taskId }),
+      openHabitFocus: () => set({ activeScreen: 'habits', habitFocusRequested: true }),
       setCommandPaletteOpen: (open) => set({ isCommandPaletteOpen: open }),
       setSettingsOpen: (open) => set({ isSettingsOpen: open }),
       openAssistant: (skill) => set({ assistant: { skill } }),
@@ -279,6 +286,7 @@ export const useApexStore = create<ApexState>()(
       clearNotice: (id) => set((state) => state.notice?.id === id ? { notice: null } : state),
       setTheme: (theme) => set({ theme }),
       renameProfile: (name) => set((state) => ({ profile: { ...state.profile, name: name.trim().slice(0, 64) || state.profile.name } })),
+      pinActivity: (id) => set((state) => ({ pinnedActivityId: state.spheres.find((sphere) => sphere.id === id)?.id ?? null })),
 
       addSphere: (sphereInput) => {
         const id = uid('sphere') as SphereId;
@@ -299,6 +307,7 @@ export const useApexStore = create<ApexState>()(
           const fallbackSphere = state.spheres.find((s) => s.id !== id)?.id || 'personal';
           return {
             spheres: state.spheres.filter((s) => s.id !== id),
+            pinnedActivityId: state.pinnedActivityId === id ? null : state.pinnedActivityId,
             skills: state.skills.map((sk) => (sk.sphereId === id ? { ...sk, sphereId: fallbackSphere } : sk)),
             tasks: state.tasks.map((t) => (t.sphereId === id ? { ...t, sphereId: fallbackSphere } : t)),
             habits: state.habits.map((h) => (h.sphereId === id ? { ...h, sphereId: fallbackSphere } : h)),
@@ -383,21 +392,55 @@ export const useApexStore = create<ApexState>()(
         return { ok: true };
       },
 
+      addCrownWorld: (id) => {
+        const layout = get().crownLayout;
+        const world = CROWN_WORLD_TEMPLATES.find((item) => item.id === id);
+        if (!world || getActiveCrownWorldTemplates(layout).includes(world)) return false;
+        const { [id]: previous, ...crownLayout } = layout;
+        const { title, subtitle } = world;
+        const branches = world.branches.map(({ id, title }) => ({ id, title }));
+        set({ crownLayout: { ...crownLayout, [id]: { title, subtitle, branches, hiddenNodes: previous?.hiddenNodes } } });
+        return true;
+      },
+
+      removeCrownWorld: (id) => {
+        const state = get();
+        // Find implicit template matches for archived skills as well as active skills.
+        const worlds = buildCrownWorlds(state.skills.map((skill) => skill.archived ? { ...skill, archived: false } : skill), state.crownLayout);
+        const world = worlds.find((item) => item.id === id);
+        if (!world) return false;
+        const branchIds = new Set(world.branches.map((branch) => branch.id));
+        const nodeIds = new Map(world.branches.flatMap((branch) => branch.leaves.map((leaf) => [leaf.existingId ?? leaf.id, leaf.id] as const)));
+        const skills = state.skills.map((skill) => {
+          if (skill.crownBranchId !== undefined) {
+            return skill.crownBranchId && branchIds.has(skill.crownBranchId) ? { ...skill, crownBranchId: null } : skill;
+          }
+          const nodeId = nodeIds.get(skill.id);
+          return nodeId ? { ...skill, crownBranchId: null, crownNodeId: skill.crownNodeId ?? nodeId } : skill;
+        });
+        set({
+          skills,
+          crownLayout: { ...state.crownLayout, [id]: { removed: true, hiddenNodes: state.crownLayout[id]?.hiddenNodes } },
+        });
+        return true;
+      },
+
       saveCrownWorld: (id, edit) => {
         const state = get();
-        const world = CROWN_WORLDS.find((item) => item.id === id);
-        if (!world) return { ok: false, error: 'Мир не найден.' };
+        const world = getActiveCrownWorldTemplates(state.crownLayout).find((item) => item.id === id);
+        const saved = state.crownLayout[id];
+        if (!world || saved?.removed) return { ok: false, error: 'Мир не найден.' };
         const title = edit.title.trim();
         const subtitle = edit.subtitle.trim();
         if (!title || !subtitle || title.length > 36 || subtitle.length > 90) return { ok: false, error: 'Укажите название (до 36 символов) и описание мира (до 90).' };
-        const current = state.crownLayout[id]?.branches ?? world.branches;
+        const current = saved?.branches ?? world.branches;
         const branches = edit.branches.map((branch) => ({ id: branch.id || uid('branch'), title: branch.title.trim() }));
         const branchIds = new Set(branches.map((branch) => branch.id));
         if (branches.length > CROWN_BRANCH_LIMIT || branches.length !== branchIds.size || branches.some((branch) => !branch.title || branch.title.length > 40)
           || edit.branches.some((branch) => branch.id && !current.some((previous) => previous.id === branch.id))) return { ok: false, error: 'Укажите названия ветвей (до 40 символов). Можно иметь до 18 ветвей в мире.' };
         if (world.branches.some((branch) => !branchIds.has(branch.id))) return { ok: false, error: 'Существующие ветви можно переименовать, но не удалить.' };
         if (current.some((branch) => !branchIds.has(branch.id) && state.skills.some((skill) => skill.crownBranchId === branch.id))) return { ok: false, error: 'Сначала перенесите навыки из удаляемой ветви. Проверьте и архив.' };
-        set({ crownLayout: { ...state.crownLayout, [id]: { ...state.crownLayout[id], title, subtitle, branches } } });
+        set({ crownLayout: { ...state.crownLayout, [id]: { ...saved, title, subtitle, branches } } });
         return { ok: true };
       },
 
@@ -672,11 +715,11 @@ export const useApexStore = create<ApexState>()(
 
       resetToDemoData: () => {
         const workspace = normalizeWorkspace({ ...createSeedData(), theme: get().theme, isDemo: true }, DATA_VERSION);
-        set({ ...workspace, activeFocusTaskId: null, activeScreen: 'dashboard', skillLevelUps: [] });
+        set({ ...workspace, activeFocusTaskId: null, habitFocusRequested: false, activeScreen: 'dashboard', skillLevelUps: [] });
       },
 
       clearAllData: () => {
-        set({ ...createEmptyWorkspace(get().theme), activeFocusTaskId: null, activeScreen: 'dashboard', skillLevelUps: [] });
+        set({ ...createEmptyWorkspace(get().theme), activeFocusTaskId: null, habitFocusRequested: false, activeScreen: 'dashboard', skillLevelUps: [] });
       },
 
       exportBackupJson: () => {
@@ -687,7 +730,7 @@ export const useApexStore = create<ApexState>()(
         try {
           const parsed = JSON.parse(rawJson);
           const workspace = normalizeWorkspace(parsed, parsed?.version ?? 0);
-          set({ ...workspace, activeFocusTaskId: null, activeScreen: 'dashboard', skillLevelUps: [] });
+          set({ ...workspace, activeFocusTaskId: null, habitFocusRequested: false, activeScreen: 'dashboard', skillLevelUps: [] });
           return { ok: true };
         } catch (error) {
           return { ok: false, error: error instanceof SyntaxError ? 'Не удалось прочитать JSON. Данные не изменены.' : error instanceof Error ? error.message : 'Данные не изменены.' };

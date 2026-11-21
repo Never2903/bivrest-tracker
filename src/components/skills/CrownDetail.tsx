@@ -66,7 +66,11 @@ export function CrownInsightCard({ world, branch, leaf, skill, prerequisite, lev
           {world.id !== 'asgard' && <Divider />}
           <button type="button" className="crown-outline crown-open" onClick={onOpen}>{prerequisite ? 'Условие открытия' : 'Открыть навык'} <ArrowRight size={19} aria-hidden="true" /></button>
         </>
-      ) : <><h2>{branch?.title ?? 'Выберите ветвь'}</h2><p className="crown-card-note">{branch ? 'В этой ветви пока нет навыков.' : 'Нажмите на созвездие, чтобы увидеть навыки и прогресс.'}</p></>}
+      ) : world.branches.length ? (
+        <><h2>{branch?.title ?? 'Выберите ветвь'}</h2><p className="crown-card-note">{branch ? 'В этой ветви пока нет навыков.' : 'Нажмите на созвездие, чтобы увидеть навыки и прогресс.'}</p></>
+      ) : (
+        <><h2>Ветвей пока нет</h2><p className="crown-card-note">Добавьте первую ветвь, чтобы разместить в ней навыки.</p></>
+      )}
     </aside>
   );
 }

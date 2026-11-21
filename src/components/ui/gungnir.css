@@ -1,5 +1,5 @@
-.skill-editor-control { position: relative; display: block; min-width: 0; }
-.skill-editor-chevron { display: none; }
+.gungnir-control { position: relative; display: block; min-width: 0; }
+.gungnir-chevron { display: none; }
 
 .surface-dialog.gungnir-dialog {
   --gungnir-arch: clamp(52px, 17vw, 79px);
@@ -99,16 +99,16 @@
 .gungnir-corner-start { left: 4px; transform: scaleY(-1); }
 .gungnir-corner-end { right: 4px; transform: scale(-1); }
 
-.gungnir-frame-star, .gungnir-sky-star {
+.gungnir-frame :is(.gungnir-frame-star, .gungnir-sky-star) {
   aspect-ratio: 1;
   filter: sepia(.64) saturate(1.38) drop-shadow(0 0 4px #f2b8657c);
 }
 
-.gungnir-frame-star { width: 23px; top: 49%; transform: translateY(-50%); }
+.gungnir-frame .gungnir-frame-star { width: 23px; top: 49%; transform: translateY(-50%); }
 .gungnir-frame-star-start { left: -7px; }
 .gungnir-frame-star-end { right: -7px; }
-.gungnir-frame-star-bottom { width: 30px; left: 50%; top: auto; bottom: -11px; transform: translateX(-50%); }
-.gungnir-sky-star { top: 0; right: 6px; width: 57px; opacity: .92; }
+.gungnir-frame .gungnir-frame-star-bottom { width: 30px; left: 50%; top: auto; bottom: -11px; transform: translateX(-50%); }
+.gungnir-frame .gungnir-sky-star { top: 0; right: 6px; width: 57px; opacity: .92; }
 .gungnir-orbit {
   position: absolute;
   z-index: 1;
@@ -239,7 +239,7 @@
 }
 
 .gungnir-form { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
-.gungnir-form .skill-editor-fields {
+.gungnir-form .gungnir-fields {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -253,21 +253,21 @@
   scrollbar-width: thin;
 }
 
-.gungnir-form .skill-editor-fields > * { flex: none; }
+.gungnir-form .gungnir-fields > * { flex: none; }
 .gungnir-form .skill-editor-sphere-session { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gungnir-gap); }
 .gungnir-form .skill-editor-placement { grid-template-columns: minmax(0, 1fr); gap: var(--gungnir-gap); }
 .skill-editor-placement > .field:only-child { grid-column: 1 / -1; }
 .gungnir-form .field { gap: 7px; color: var(--gungnir-text); font-size: clamp(13px, 3.55vw, 15px); font-weight: 590; line-height: 1.3; }
 .gungnir-form .field small { color: var(--gungnir-muted); font-size: 12px; font-weight: 400; }
 
-.gungnir-dialog :is(.skill-editor-control, .skill-editor-actions .action, .dialog-header > .action-icon) {
+.gungnir-dialog :is(.gungnir-control, .gungnir-footer .action, .dialog-header > .action-icon) {
   position: relative;
   isolation: isolate;
   border: 0;
   border-radius: 0;
 }
 
-.gungnir-dialog :is(.skill-editor-control, .skill-editor-actions .action, .dialog-header > .action-icon)::before {
+.gungnir-dialog :is(.gungnir-control, .gungnir-footer .action, .dialog-header > .action-icon)::before {
   position: absolute;
   z-index: -1;
   inset: 0;
@@ -278,17 +278,17 @@
   transition: background 170ms ease;
 }
 
-.gungnir-dialog .skill-editor-control {
+.gungnir-dialog .gungnir-control {
   padding: 1px;
   transition: filter 190ms ease;
 }
 
-.gungnir-dialog .skill-editor-control:focus-within {
+.gungnir-dialog .gungnir-control:focus-within {
   --gungnir-line: linear-gradient(112deg, #ffbf63, #fff1cb 49%, #fdc26f);
   filter: drop-shadow(0 0 6px #f6ba5654);
 }
 
-.gungnir-dialog .skill-editor-control:focus-within::before {
+.gungnir-dialog .gungnir-control:focus-within::before {
   box-shadow: inset 0 0 0 2px #fdd388;
 }
 
@@ -327,7 +327,7 @@
 .gungnir-dialog :is(option, optgroup) { background-color: #071823; color: var(--gungnir-text); }
 .gungnir-dialog input[type='number'] { appearance: textfield; }
 .gungnir-dialog input[type='number']::-webkit-inner-spin-button { appearance: none; }
-.gungnir-dialog .skill-editor-chevron {
+.gungnir-dialog .gungnir-chevron {
   position: absolute;
   right: 12px;
   top: 50%;
@@ -355,12 +355,12 @@
 
 .gungnir-rule .crown-star { position: relative; width: 24px; margin-block: -6px; }
 
-.gungnir-dialog .skill-editor-options {
+.gungnir-dialog .gungnir-disclosure {
   border-color: #dbbc897a;
   background: #0b1e291c;
 }
 
-.gungnir-dialog .skill-editor-options summary {
+.gungnir-dialog .gungnir-disclosure > summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -374,25 +374,25 @@
   cursor: pointer;
 }
 
-.gungnir-dialog .skill-editor-options summary::marker { content: ''; }
-.gungnir-dialog .skill-editor-options summary::-webkit-details-marker { display: none; }
-.gungnir-dialog .skill-editor-options summary:hover { color: var(--gungnir-gold); }
-.gungnir-dialog .skill-editor-options summary svg { flex: none; color: var(--gungnir-gold); transition: transform 240ms var(--gungnir-motion); }
-.gungnir-dialog .skill-editor-options[open] summary svg { transform: rotate(180deg); }
-.gungnir-dialog .skill-editor-options-content { padding: 3px 4px 14px; }
-.gungnir-dialog .skill-editor-options-content legend { color: var(--gungnir-muted); }
+.gungnir-dialog .gungnir-disclosure > summary::marker { content: ''; }
+.gungnir-dialog .gungnir-disclosure > summary::-webkit-details-marker { display: none; }
+.gungnir-dialog .gungnir-disclosure > summary:hover { color: var(--gungnir-gold); }
+.gungnir-dialog .gungnir-disclosure > summary svg { flex: none; color: var(--gungnir-gold); transition: transform 240ms var(--gungnir-motion); }
+.gungnir-dialog .gungnir-disclosure[open] > summary svg { transform: rotate(180deg); }
+.gungnir-dialog .gungnir-disclosure-body { padding: 3px 4px 14px; }
+.gungnir-dialog .gungnir-disclosure-body legend { color: var(--gungnir-muted); }
 .gungnir-dialog .choice-token { color: var(--gungnir-muted); background: #0a1b26; border-color: #a280544f; }
 .gungnir-dialog .choice-token[aria-pressed='true'] { color: var(--gungnir-gold); background: #be874832; border-color: #ffd489; }
 
 @supports (interpolate-size: allow-keywords) {
-  .gungnir-dialog .skill-editor-options { interpolate-size: allow-keywords; }
-  .gungnir-dialog .skill-editor-options::details-content {
+  .gungnir-dialog .gungnir-disclosure { interpolate-size: allow-keywords; }
+  .gungnir-dialog .gungnir-disclosure::details-content {
     block-size: 0;
     overflow: clip;
     opacity: 0;
     transition: block-size 250ms var(--gungnir-motion), opacity 190ms ease, content-visibility 250ms allow-discrete;
   }
-  .gungnir-dialog .skill-editor-options[open]::details-content { block-size: auto; opacity: 1; }
+  .gungnir-dialog .gungnir-disclosure[open]::details-content { block-size: auto; opacity: 1; }
 }
 
 .gungnir-form > .form-error {
@@ -402,7 +402,7 @@
   font-size: 13px;
 }
 
-.gungnir-dialog .skill-editor-actions {
+.gungnir-dialog .gungnir-footer {
   position: relative;
   display: grid;
   flex: none;
@@ -412,7 +412,7 @@
   padding-top: clamp(11px, 2.7dvh, 16px);
 }
 
-.gungnir-dialog .skill-editor-actions::before {
+.gungnir-dialog .gungnir-footer::before {
   position: absolute;
   inset: 0 -4px auto;
   height: 1px;
@@ -420,7 +420,7 @@
   background: linear-gradient(90deg, #9c8d6e45, #eac17a, #9c8d6e45);
 }
 
-.gungnir-dialog :is(.skill-editor-actions .action, .dialog-header > .action-icon) {
+.gungnir-dialog :is(.gungnir-footer .action, .dialog-header > .action-icon) {
   --gungnir-button: linear-gradient(145deg, #0c2430, #05141e);
   background: none;
   box-shadow: none;
@@ -428,7 +428,7 @@
   transition: filter 170ms ease, transform 170ms var(--gungnir-motion);
 }
 
-.gungnir-dialog :is(.skill-editor-actions .action, .dialog-header > .action-icon)::after {
+.gungnir-dialog :is(.gungnir-footer .action, .dialog-header > .action-icon)::after {
   position: absolute;
   z-index: -1;
   inset: 1px;
@@ -438,14 +438,14 @@
   pointer-events: none;
 }
 
-.gungnir-dialog :is(.skill-editor-actions .action, .dialog-header > .action-icon):hover { filter: brightness(1.13); }
-.gungnir-dialog :is(.skill-editor-actions .action, .dialog-header > .action-icon):active { transform: scale(.975); }
+.gungnir-dialog :is(.gungnir-footer .action, .dialog-header > .action-icon):hover { filter: brightness(1.13); }
+.gungnir-dialog :is(.gungnir-footer .action, .dialog-header > .action-icon):active { transform: scale(.975); }
 
-.gungnir-dialog :is(.skill-editor-actions .action, .dialog-header > .action-icon):focus-visible::after {
+.gungnir-dialog :is(.gungnir-footer .action, .dialog-header > .action-icon):focus-visible::after {
   box-shadow: inset 0 0 0 2px #fff0c9;
 }
 
-.gungnir-dialog .skill-editor-actions .action {
+.gungnir-dialog .gungnir-footer .action {
   min-height: clamp(42px, 5.2dvh, 49px);
   padding: 6px 8px;
   color: var(--gungnir-gold);
@@ -455,14 +455,14 @@
   text-align: center;
 }
 
-.gungnir-dialog .skill-editor-actions .action-primary {
+.gungnir-dialog .gungnir-footer .action-primary {
   --gungnir-line: #fff2ce;
   --gungnir-button: linear-gradient(150deg, #ffe3a7, #f7c376 36%, #dba35c 69%, #f6c77d);
   color: #180f08;
   font-weight: 670;
 }
 
-.gungnir-dialog .skill-editor-actions .action-primary svg { flex: none; width: clamp(15px, 4.2vw, 21px); height: auto; }
+.gungnir-dialog .gungnir-footer .action-primary svg { flex: none; width: clamp(15px, 4.2vw, 21px); height: auto; }
 
 @media (min-width: 540px) {
   .gungnir-form .skill-editor-placement { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -474,19 +474,19 @@
   .gungnir-divider { margin-bottom: 9px; }
   .gungnir-dialog textarea.control { height: 61px; }
   .gungnir-form .field { gap: 5px; }
-  .gungnir-dialog .skill-editor-options summary { min-height: 37px; }
+  .gungnir-dialog .gungnir-disclosure > summary { min-height: 37px; }
 }
 
 @media (max-width: 350px) {
   .surface-dialog.gungnir-dialog { --gungnir-inset: 17px; }
   .gungnir-dialog .dialog-header h2 { font-size: 21px; }
-  .gungnir-dialog .skill-editor-actions { grid-template-columns: minmax(0, .68fr) minmax(0, 1fr); }
+  .gungnir-dialog .gungnir-footer { grid-template-columns: minmax(0, .68fr) minmax(0, 1fr); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .surface-dialog.gungnir-dialog[open], .surface-dialog.gungnir-dialog::backdrop,
   .gungnir-divider[data-loaded='true'] img, .gungnir-divider[data-loaded='true']::before { animation: none !important; }
   .gungnir-divider[data-loaded='true'] img { opacity: 1; }
-  .gungnir-dialog :is(.skill-editor-control, .action, .action-icon, summary svg) { transition: none; }
-  .gungnir-dialog .skill-editor-options::details-content { transition: none; }
+  .gungnir-dialog :is(.gungnir-control, .action, .action-icon, summary svg) { transition: none; }
+  .gungnir-dialog .gungnir-disclosure::details-content { transition: none; }
 }

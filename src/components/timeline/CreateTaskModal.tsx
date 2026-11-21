@@ -4,7 +4,9 @@ import { useApexStore } from '../../store/useApexStore';
 import type { Effort, SkillDraft, SphereId, TaskBlock } from '../../types/apex';
 import { BACKLOG_REVIEW_AT, EFFORT_LABELS, findOpenSlot, getPlanningHistory, hasPrioritySpace, isInQueue, sumFocusSeconds, formatFocus } from '../../utils/behavior';
 import { addDaysISO, formatDurationRu, getTodayISO } from '../../utils/date';
-import { Dialog } from '../ui/Dialog';
+import { GungnirControl, GungnirDialog } from '../ui/GungnirDialog';
+import { useGungnirClose } from '../ui/useGungnirClose';
+import './taskCreate.css';
 
 interface TaskFormProps {
   defaultDate?: string;
@@ -26,6 +28,7 @@ export function CreateTaskModal({
   defaultDate, defaultStartTime = '', defaultSphereId, linkedSkill, defaultTitle = '',
   defaultDurationMinutes = 30, defaultPriority = false, defaultPlacement = 'day', heading = 'Новая задача', onClose, onCreated,
 }: TaskFormProps) {
+  const { closing, leaving, finish } = useGungnirClose();
   const today = getTodayISO();
   const tasks = useApexStore((state) => state.tasks);
   const spheres = useApexStore((state) => state.spheres);
@@ -48,66 +51,152 @@ export function CreateTaskModal({
   const queueCount = tasks.filter((task) => isInQueue(task, today)).length;
   const reviewQueue = placement === 'backlog' && queueCount >= BACKLOG_REVIEW_AT;
   const history = getPlanningHistory(tasks, addDaysISO(today, -29), today, today);
+  const focusSeconds = history.total > 0 ? sumFocusSeconds(tasks, new Set([today])) : 0;
   const hasPriority = hasPrioritySpace(tasks, date);
 
-  function submit(event: FormEvent) {
+  function close() {
+    finish(onClose);
+  }
+
+  function suggestTime() {
+    const now = new Date();
+    const earliest = date === today ? Math.max(9 * 60, now.getHours() * 60 + now.getMinutes()) : 9 * 60;
+    const slot = findOpenSlot(tasks, date, Number(minutes), earliest);
+    if (!slot) {
+      setError('Свободного интервала нет. Выберите другой день или оставьте гибкое время.');
+      return;
+    }
+    setTime(slot);
+    setError('');
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const result = addTask({ title, sphereId: sphere, skillId: linkedSkill?.id ?? (skillId || undefined), durationMinutes: Number(minutes), energy, placement, date: placement === 'day' ? date : today, startTime: placement === 'day' ? time : undefined, isBigThree: priority && placement === 'day' }, acknowledged, linkedSkill);
-    if (!result.ok) { setError(result.error); return; }
-    onCreated?.(result.task);
-    onClose();
+    if (closing.current) return;
+    const inPlan = placement === 'day';
+    const result = addTask({
+      title, sphereId: sphere, skillId: linkedSkill?.id ?? (skillId || undefined), durationMinutes: Number(minutes),
+      energy, placement, date: inPlan ? date : today, startTime: inPlan ? time : undefined, isBigThree: priority && inPlan,
+    }, acknowledged, linkedSkill);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    finish(() => {
+      onCreated?.(result.task);
+      onClose();
+    });
   }
 
   return (
-    <Dialog title={heading} description="Сделайте первый шаг конкретным: сколько времени и усилий он займёт?" onClose={onClose}>
-      <form className="grid gap-4" onSubmit={submit}>
-        <label className="field">Название<input className="control" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={140} placeholder="Например: написать первый абзац" required data-initial-focus /></label>
-        <div className="segmented" role="group" aria-label="Куда добавить">
-          <button type="button" aria-pressed={placement === 'day'} onClick={() => { setPlacement('day'); setError(''); }}>В план</button>
-          <button type="button" aria-pressed={placement === 'backlog'} onClick={() => { setPlacement('backlog'); setError(''); }}>На потом</button>
-        </div>
-        {placement === 'day' && (
-          <div className="grid gap-2">
-            <div className="grid grid-cols-2 gap-3">
-              <label className="field">Дата<input className="control tabular" type="date" min={today} required value={date} onChange={(event) => { setDate(event.target.value); if (!hasPrioritySpace(tasks, event.target.value)) setPriority(false); }} /></label>
-              <label className="field">Время <span className="secondary font-normal">Необязательно</span><input className="control tabular" type="time" value={time} onChange={(event) => setTime(event.target.value)} /></label>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-1">
-              <p className="secondary text-xs">Без времени задача останется в гибком плане дня.</p>
-              <button type="button" className="action action-quiet action-small" onClick={() => {
-                const now = new Date();
-                const earliest = date === today ? Math.max(9 * 60, now.getHours() * 60 + now.getMinutes()) : 9 * 60;
-                const slot = findOpenSlot(tasks, date, Number(minutes), earliest);
-                if (slot) { setTime(slot); setError(''); } else setError('Свободного интервала нет. Выберите другой день или оставьте гибкое время.');
-              }}><Clock3 size={14} aria-hidden="true" /> Свободный интервал</button>
-            </div>
+    <GungnirDialog title={heading} eyebrow={linkedSkill ? 'Иггдрасиль' : 'План'}
+      description="Запишите первый шаг и оцените, сколько времени он займёт."
+      className="task-create-dialog" leaving={leaving} onClose={close}>
+      <form className="gungnir-form" onSubmit={submit} onChange={() => { if (error) setError(''); }}>
+        <div className="gungnir-fields">
+          <label className="field">Название
+            <GungnirControl>
+              <input className="control" value={title} onChange={(event) => setTitle(event.target.value)}
+                maxLength={140} placeholder="Например: написать первый абзац" required data-initial-focus />
+            </GungnirControl>
+          </label>
+          <div className="segmented task-create-placement" role="group" aria-label="Куда добавить">
+            <button type="button" aria-pressed={placement === 'day'} onClick={() => { setPlacement('day'); setError(''); }}>В план</button>
+            <button type="button" aria-pressed={placement === 'backlog'} onClick={() => { setPlacement('backlog'); setError(''); }}>На потом</button>
           </div>
-        )}
-        <div className="grid grid-cols-2 gap-3">
-          <label className="field">Длительность, мин<input className="control tabular" type="number" min={5} max={480} step={1} required value={minutes} onChange={(event) => setMinutes(event.target.value)} /></label>
-          <label className="field">Нагрузка<select className="control" value={energy} onChange={(event) => setEnergy(event.target.value as Effort)}>{Object.entries(EFFORT_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-        </div>
-        <div className="flex flex-wrap gap-1.5" aria-label="Быстрый выбор длительности">{durations.map((value) => <button type="button" key={value} className="choice-token tabular" aria-pressed={Number(minutes) === value} onClick={() => setMinutes(String(value))}>{formatDurationRu(value)}</button>)}</div>
-        {placement === 'day' && <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" className="accent-[var(--text)]" checked={priority && hasPriority} disabled={!hasPriority} onChange={(event) => setPriority(event.target.checked)} /> {hasPriority ? 'Один из трёх приоритетов дня' : 'На этот день уже выбрано три приоритета'}</label>}
-        {linkedSkill ? <p className="inset secondary px-3 py-2 text-xs">Навык: <strong>{linkedSkill.name}</strong></p> : <details className="disclosure quiet-border border-y">
-          <summary className="text-sm font-medium"><span>Сфера и навык{defaultSphereId ? ` · ${spheres.find((item) => item.id === sphere)?.name ?? ''}` : ''}</span><ChevronDown className="subtle" size={16} aria-hidden="true" /></summary>
-          <div className="grid gap-3 pb-4 sm:grid-cols-2">
-            <label className="field">Сфера<select className="control" value={sphere} onChange={(event) => { setSphere(event.target.value); setSkillId(skills.find((skill) => !skill.archived && skill.sphereId === event.target.value)?.id ?? ''); }}>{spheres.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-            <label className="field">Навык<select className="control" value={skillId} onChange={(event) => setSkillId(event.target.value)}><option value="">Без привязки</option>{skills.filter((skill) => !skill.archived && skill.sphereId === sphere).map((skill) => <option key={skill.id} value={skill.id}>{skill.name}</option>)}</select></label>
+          {placement === 'day' && (
+            <div className="task-create-schedule">
+              <div className="task-create-pair">
+                <label className="field">Дата
+                  <GungnirControl>
+                    <input className="control tabular" type="date" min={today} required value={date} onChange={(event) => {
+                      setDate(event.target.value);
+                      if (!hasPrioritySpace(tasks, event.target.value)) setPriority(false);
+                    }} />
+                  </GungnirControl>
+                </label>
+                <label className="field">Время
+                  <GungnirControl><input className="control tabular" type="time" value={time} onChange={(event) => setTime(event.target.value)} /></GungnirControl>
+                </label>
+              </div>
+              <div className="task-create-schedule-foot">
+                <p>Без времени задача попадёт в гибкий план.</p>
+                <button type="button" className="action action-quiet action-small" onClick={suggestTime}><Clock3 size={15} aria-hidden="true" /> Свободный интервал</button>
+              </div>
+            </div>
+          )}
+          <div className="task-create-pair">
+            <label className="field">Длительность, мин
+              <GungnirControl>
+                <input className="control tabular" type="number" min={5} max={480} step={1} required inputMode="numeric"
+                  value={minutes} onChange={(event) => setMinutes(event.target.value)} />
+              </GungnirControl>
+            </label>
+            <label className="field">Нагрузка
+              <GungnirControl select>
+                <select className="control" value={energy} onChange={(event) => setEnergy(event.target.value as Effort)}>
+                  {Object.entries(EFFORT_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select>
+              </GungnirControl>
+            </label>
           </div>
-        </details>}
-        {history.total > 0 && <p className="inset secondary tabular px-3 py-2 text-xs">За 30 дней в срок: {history.completed} из {history.total} запланированных. {sumFocusSeconds(tasks, new Set([today])) > 0 && `Сегодня по таймеру: ${formatFocus(sumFocusSeconds(tasks, new Set([today])))}.`}</p>}
-        {reviewQueue && <fieldset className="inset p-3 text-sm">
-          <p className="font-medium">На потом уже отложено {queueCount} задач.</p>
-          <details className="disclosure"><summary className="secondary text-xs"><span>Посмотреть последние задачи</span><ChevronDown size={14} aria-hidden="true" /></summary><ul className="secondary mb-2 list-disc pl-4 text-xs">{tasks.filter((task) => isInQueue(task, today)).slice(-5).map((task) => <li key={task.id} className="break-words">{task.title}</li>)}</ul></details>
-          <label className="flex items-start gap-2"><input className="mt-1 accent-[var(--text)]" type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} required /> Я проверил список. Эту задачу стоит оставить.</label>
-        </fieldset>}
-        {error && <p className="form-error text-sm" role="alert">{error}</p>}
-        <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className="action action-quiet" onClick={onClose}>Отмена</button>
-          <button type="submit" className="action action-primary" disabled={reviewQueue && !acknowledged}><CalendarDays size={16} aria-hidden="true" /> {placement === 'day' ? 'Добавить в план' : 'Сохранить на потом'}</button>
+          <div className="task-create-durations" role="group" aria-label="Быстрый выбор длительности">
+            {durations.map((value) => <button type="button" key={value} className="choice-token tabular" aria-pressed={Number(minutes) === value}
+              onClick={() => { setMinutes(String(value)); setError(''); }}>{formatDurationRu(value)}</button>)}
+          </div>
+          {placement === 'day' && <label className="task-create-priority">
+            <input type="checkbox" checked={priority && hasPriority} disabled={!hasPriority} onChange={(event) => setPriority(event.target.checked)} />
+            <span>{hasPriority ? 'Один из трёх приоритетов дня' : 'На этот день уже выбрано три приоритета'}</span>
+          </label>}
+          {linkedSkill ? <p className="task-create-context">Навык <strong>{linkedSkill.name}</strong></p> : (
+            <details className="gungnir-disclosure disclosure border-y">
+              <summary><span>Сфера и навык{defaultSphereId ? ` · ${spheres.find((item) => item.id === sphere)?.name ?? ''}` : ''}</span><ChevronDown size={16} aria-hidden="true" /></summary>
+              <div className="gungnir-disclosure-body task-create-pair">
+                <label className="field">Сфера
+                  <GungnirControl select>
+                    <select className="control" value={sphere} onChange={(event) => {
+                      setSphere(event.target.value);
+                      setSkillId(skills.find((skill) => !skill.archived && skill.sphereId === event.target.value)?.id ?? '');
+                    }}>
+                      {spheres.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </select>
+                  </GungnirControl>
+                </label>
+                <label className="field">Навык
+                  <GungnirControl select>
+                    <select className="control" value={skillId} onChange={(event) => setSkillId(event.target.value)}>
+                      <option value="">Без привязки</option>
+                      {skills.filter((skill) => !skill.archived && skill.sphereId === sphere).map((skill) => <option key={skill.id} value={skill.id}>{skill.name}</option>)}
+                    </select>
+                  </GungnirControl>
+                </label>
+              </div>
+            </details>
+          )}
+          {history.total > 0 && <p className="task-create-context tabular">
+            За 30 дней в срок · <strong>{history.completed} из {history.total}</strong> запланированных.
+            {focusSeconds > 0 && ` Сегодня по таймеру · ${formatFocus(focusSeconds)}.`}
+          </p>}
+          {reviewQueue && <fieldset className="task-create-context">
+            <legend>На потом уже отложено {queueCount} задач</legend>
+            <details className="disclosure">
+              <summary><span>Посмотреть последние задачи</span><ChevronDown size={14} aria-hidden="true" /></summary>
+              <ul className="mb-2 list-disc pl-4">{tasks.filter((task) => isInQueue(task, today)).slice(-5).map((task) => <li key={task.id} className="break-words">{task.title}</li>)}</ul>
+            </details>
+            <label className="flex items-start gap-2">
+              <input className="mt-1" type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} required />
+              Я проверил список. Эту задачу стоит оставить.
+            </label>
+          </fieldset>}
         </div>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <footer className="gungnir-footer">
+          <button type="button" className="action action-quiet" onClick={close}>Отмена</button>
+          <button type="submit" className="action action-primary" disabled={reviewQueue && !acknowledged}>
+            <CalendarDays size={16} aria-hidden="true" /> {placement === 'day' ? 'Добавить в план' : 'Сохранить на потом'}
+          </button>
+        </footer>
       </form>
-    </Dialog>
+    </GungnirDialog>
   );
 }

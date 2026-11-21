@@ -4,8 +4,12 @@ import { openAiMiddleware } from './server/openai.mjs';
 
 function assistant(): Plugin {
   const mount = ({ config, middlewares }: Pick<ViteDevServer, 'config' | 'middlewares'>) => {
-    const env = loadEnv(config.mode, config.envDir, 'CROWN_OPENAI_');
-    middlewares.use(openAiMiddleware({ apiKey: env.CROWN_OPENAI_API_KEY, model: env.CROWN_OPENAI_MODEL }));
+    const env = loadEnv(config.mode, config.envDir, ['CROWN_OPENAI_', 'CROWN_GEMINI_']);
+    middlewares.use(openAiMiddleware({
+      root: config.root,
+      apiKey: env.CROWN_OPENAI_API_KEY, model: env.CROWN_OPENAI_MODEL,
+      geminiApiKey: env.CROWN_GEMINI_API_KEY, geminiModel: env.CROWN_GEMINI_MODEL,
+    }));
   };
   return {
     name: 'crown-local-assistant',
@@ -14,6 +18,10 @@ function assistant(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), assistant()],
+export default defineConfig(({ mode }) => {
+  const { VITE_SUPABASE_PUBLISHABLE_KEY: key } = loadEnv(mode, '.', 'VITE_SUPABASE_');
+  if (key && !key.trim().startsWith('sb_publishable_')) {
+    throw new Error('Для VITE_SUPABASE_PUBLISHABLE_KEY используйте Publishable key из Supabase с префиксом sb_publishable_.');
+  }
+  return { plugins: [react(), assistant()] };
 });

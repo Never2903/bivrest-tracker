@@ -1,10 +1,12 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Check, ChevronDown, Download, Monitor, Plus, Upload } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
+import { useCloudStatus } from '../../sync/cloud';
 import type { Theme } from '../../types/apex';
 import { getTodayISO } from '../../utils/date';
 import { Dialog } from '../ui/Dialog';
 import { AVAILABLE_ICON_NAMES } from '../ui/DynamicIcon';
+import { CloudSettings } from './CloudSettings';
 
 const themes = [
   { value: 'dark', label: 'Звёздная ночь', mode: 'Тёмная тема', description: 'Чернильно-синее небо и тёплое золото' },
@@ -19,6 +21,8 @@ export function SettingsModal() {
 }
 
 function Settings({ onClose }: { onClose: () => void }) {
+  const { scope, canEdit } = useCloudStatus();
+  const inCloud = scope !== 'device';
   const theme = useApexStore((state) => state.theme);
   const profileName = useApexStore((state) => state.profile.name);
   const renameProfile = useApexStore((state) => state.renameProfile);
@@ -32,13 +36,15 @@ function Settings({ onClose }: { onClose: () => void }) {
   const checkIns = useApexStore((state) => state.checkIns);
   const reflections = useApexStore((state) => state.reflections);
   const skills = useApexStore((state) => state.skills);
+  const crownLayout = useApexStore((state) => state.crownLayout);
   const weeklyReviews = useApexStore((state) => state.weeklyReviews);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState<'demo' | 'clear' | 'import' | null>(null);
   const [pending, setPending] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
-  const hasEntries = Boolean(tasks.length || habits.length || checkIns.length || Object.keys(reflections).length || Object.keys(weeklyReviews).length || skills.some((item) => item.history.length));
+  const hasEntries = Boolean(tasks.length || habits.length || checkIns.length || Object.keys(reflections).length || Object.keys(weeklyReviews).length
+    || Object.keys(crownLayout).length || skills.some((item) => item.history.length));
 
   function download() {
     const url = URL.createObjectURL(new Blob([exportBackup()], { type: 'application/json' }));
@@ -81,11 +87,13 @@ function Settings({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Dialog title="Настройки" description="Внешний вид, сферы и данные этого устройства." onClose={onClose}>
+    <Dialog title="Настройки" description="Синхронизация, оформление и данные." onClose={onClose}>
       <div className="grid gap-4">
+        <CloudSettings />
+        {canEdit && <div key={scope} className="grid gap-4">
         <details className="disclosure quiet-border border-b pb-2">
           <summary className="section-title"><span>Профиль</span><ChevronDown className="subtle" size={16} aria-hidden="true" /></summary>
-          <label className="field pb-2">Имя на главной<input className="control" defaultValue={profileName} maxLength={64} onBlur={(event) => {
+          <label className="field pb-2">Имя на главной<input className="control" key={profileName} defaultValue={profileName} maxLength={64} onBlur={(event) => {
             renameProfile(event.target.value);
             event.target.value = useApexStore.getState().profile.name;
           }} /><small>Имя сохраняется, когда вы выходите из поля.</small></label>
@@ -121,16 +129,17 @@ function Settings({ onClose }: { onClose: () => void }) {
             <button type="button" className="action action-small" onClick={download}><Download size={15} aria-hidden="true" /> Сохранить копию</button>
             <button type="button" className="action action-small" onClick={() => fileRef.current?.click()}><Upload size={15} aria-hidden="true" /> Восстановить</button>
             <input ref={fileRef} type="file" accept="application/json,.json" onChange={(event) => { void load(event); }} hidden />
-            <button type="button" className="action action-small" onClick={() => { if (hasEntries) setConfirm('demo'); else { resetDemo(); onClose(); } }}>Открыть демо</button>
+            {!inCloud && <button type="button" className="action action-small" onClick={() => { if (hasEntries) setConfirm('demo'); else { resetDemo(); onClose(); } }}>Открыть демо</button>}
             <button type="button" className="action action-small action-danger" onClick={() => setConfirm('clear')}>Очистить данные</button>
           </div>
           {confirm && <div className="inset mt-3 p-3 text-sm">
-            <p>{confirm === 'clear' ? 'Задачи, привычки и заметки на этом устройстве будут удалены.' : 'Текущие данные будут заменены. Если они нужны, сначала сохраните копию.'}</p>
+            <p>{confirm === 'clear' ? 'Записи и изменения Иггдрасиля будут удалены.' : 'Текущие данные будут заменены. Если они нужны, сначала сохраните копию.'} {inCloud && 'Изменение применяется ко всем устройствам этого аккаунта.'}</p>
             <div className="mt-2 flex flex-wrap justify-end gap-2"><button type="button" className="action action-small" onClick={() => { setPending(''); setConfirm(null); setError(''); }}>Отмена</button><button type="button" className="action action-small action-danger" onClick={apply}>Подтвердить</button></div>
           </div>}
           {error && <p className="form-error mt-2 text-sm" role="alert">{error}</p>}
           <p className="success-text mt-2 text-xs" role="status">{status}</p>
         </details>
+        </div>}
       </div>
     </Dialog>
   );
@@ -156,7 +165,7 @@ function SphereSettings() {
       <ul className="grid gap-2">{spheres.map((sphere) => (
         <li key={sphere.id} className="inset grid gap-2 p-3">
           <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
-            <label className="field">Сфера<input className="control" aria-label={`Название сферы: ${sphere.id}`} defaultValue={sphere.name} maxLength={55} onBlur={(event) => {
+            <label className="field">Сфера<input className="control" key={sphere.name} aria-label={`Название сферы: ${sphere.id}`} defaultValue={sphere.name} maxLength={55} onBlur={(event) => {
               const next = event.target.value.trim();
               if (next) update(sphere.id, { name: next });
               else event.target.value = sphere.name;
@@ -167,7 +176,7 @@ function SphereSettings() {
             <label className="field">Цвет<input className="control" type="color" aria-label={`Цвет: ${sphere.name}`} value={sphere.color} onChange={(event) => update(sphere.id, { color: event.target.value })} /></label>
             <label className="field">Значок<select className="control" value={sphere.icon} onChange={(event) => update(sphere.id, { icon: event.target.value })}>{Array.from(new Set([sphere.icon, ...AVAILABLE_ICON_NAMES])).map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
           </div>
-          <label className="field">Описание сферы<input className="control" defaultValue={sphere.description ?? ''} maxLength={160} onBlur={(event) => update(sphere.id, { description: event.target.value.trim() })} /></label>
+          <label className="field">Описание сферы<input className="control" key={sphere.description} defaultValue={sphere.description ?? ''} maxLength={160} onBlur={(event) => update(sphere.id, { description: event.target.value.trim() })} /></label>
           {confirm === sphere.id ? <div className="flex flex-wrap gap-2 text-xs"><span className="secondary w-full">Записи останутся и перейдут в другую сферу.</span><button type="button" className="action action-small" onClick={() => setConfirm(null)}>Оставить</button><button type="button" className="action action-small action-danger" onClick={() => { remove(sphere.id); setConfirm(null); }}>Удалить сферу</button></div> :
             spheres.length > 1 && <button type="button" className="action action-small action-quiet justify-self-start" onClick={() => setConfirm(sphere.id)}>Удалить</button>}
         </li>

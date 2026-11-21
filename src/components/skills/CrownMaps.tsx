@@ -1,9 +1,9 @@
 import { ArrowUpRight, Check, GitBranch, LockKeyhole, Plus } from 'lucide-react';
-import { countCrownLeaves, crownPrerequisite, findCrownNode, findCrownSkill, getCrownProgress, skillCountLabel, type CrownBranch, type CrownLeaf, type CrownWorld, type WorldId } from '../../data/crownTree';
+import { countCrownLeaves, CROWN_WORLDS, crownPrerequisite, findCrownNode, findCrownSkill, getCrownProgress, skillCountLabel, type CrownBranch, type CrownLeaf, type CrownWorld, type WorldId } from '../../data/crownTree';
 import type { SkillLevelUp } from '../../store/useApexStore';
 import type { Skill } from '../../types/apex';
 import {
-  getLeafAnchors, getOverviewAnchor, getOverviewFan, getOverviewLayout, getOverviewTrunk, getWorldAnchor,
+  getLeafAnchors, getOverviewLayout, getOverviewWorld, getWorldAnchor,
   MOBILE_WORLD_SPACE, WORLD_SPACE, worldBranchStroke, worldLeafStroke,
 } from './crownGeometry';
 import { anchorStyle, ConstellationOrbits, crownTone, EnergyFibers, MapViewport, Medallion, Star, type CrownOrbit, type EnergyEdge } from './CrownVisuals';
@@ -16,6 +16,14 @@ const overviewOrbits: CrownOrbit[] = [
   { center: { x: 1198, y: 504 }, radius: { x: 272, y: 212 }, tilt: 9, color: '#ffbd72' },
   { center: { x: 782, y: 480 }, radius: { x: 731, y: 430 }, tilt: -7, color: '#aed1f6' },
 ];
+const expandedWorldColors: Partial<Record<WorldId, [string, string]>> = {
+  vanaheim: ['#78eac1', '#e3fff4'],
+  jotunheim: ['#aebdff', '#edf2ff'],
+  svartalfheim: ['#ff9b67', '#fff0d9'],
+  muspelheim: ['#ff8749', '#ffedce'],
+  helheim: ['#b490ff', '#f4eaff'],
+  niflheim: ['#6bdcf6', '#e4fbff'],
+};
 
 interface OverviewProps {
   compact: boolean;
@@ -23,76 +31,101 @@ interface OverviewProps {
   levelUp?: SkillLevelUp;
   onWorld: (world: WorldId, branch?: CrownBranch, leaf?: CrownLeaf) => void;
   onLibrary: () => void;
+  onAddWorld?: () => void;
 }
 
-export function CrownOverview({ compact, worlds, levelUp, onWorld, onLibrary }: OverviewProps) {
-  const { space, root, rootSize, worldSize } = getOverviewLayout(compact);
+export function CrownOverview({ compact, worlds, levelUp, onWorld, onLibrary, onAddWorld }: OverviewProps) {
+  const addedWorlds = worlds.filter((world) => !CROWN_WORLDS.some(({ id }) => id === world.id));
+  const expanded = addedWorlds.length > 0;
+  const layout = getOverviewLayout(compact, expanded);
+  const { space, root, rootSize, worldSize } = layout;
   const leveled = findCrownNode(worlds, levelUp?.skillId);
+  const overviewWorlds = worlds.map((world) => {
+    const addedIndex = addedWorlds.indexOf(world);
+    const skillCount = countCrownLeaves(world);
+    const branches = skillCount ? world.branches : [];
+    const groups = branches.map((branch): { branch: CrownBranch; leaf?: CrownLeaf }[] => (
+      branch.leaves.length ? branch.leaves.map((leaf) => ({ branch, leaf })) : [{ branch }]
+    ));
+    const previews = groups.flat();
+    const placement = getOverviewWorld(world.id, layout, compact, groups.map((group) => group.length));
+    const stagger = addedIndex === -1 ? CROWN_WORLDS.findIndex(({ id }) => id === world.id) : CROWN_WORLDS.length + addedIndex;
+    const [color, light] = expandedWorldColors[world.id] ?? [world.color, world.light];
+    return { world, ...placement, previews, skillCount, added: addedIndex !== -1, stagger, color, light };
+  });
   const levelWorldIndex = worlds.findIndex((world) => world.id === leveled?.world.id);
-  const levelLeafIndex = leveled?.world.branches.flatMap((branch) => branch.leaves).findIndex((leaf) => leaf.id === leveled.leaf.id) ?? -1;
+  const levelWorld = overviewWorlds[levelWorldIndex];
+  const levelLeafIndex = levelWorld?.previews.findIndex(({ leaf }) => leaf?.id === leveled?.leaf.id) ?? -1;
+  const levelStagger = overviewWorlds[levelWorldIndex]?.stagger ?? 0;
   const trunkStart = 235;
   const trunkDuration = 680;
   const worldArrival = trunkStart + trunkDuration;
   const stemDuration = 270;
-  const leafStart = Math.max(worldArrival + (compact ? 0 : stemDuration), (compact ? 970 : 1150) + levelWorldIndex * 70 + levelLeafIndex * 32 - 260);
+  const leafStart = Math.max(worldArrival + (levelWorld?.fan.stems.length ? stemDuration : 0), (compact ? 970 : 1150) + levelStagger * 70 + Math.min(levelLeafIndex, 16) * 32 - 260);
   const leafDuration = 435;
-  const edges: EnergyEdge[] = worlds.flatMap((world, worldIndex) => {
-    const spine = getOverviewTrunk(world.id, compact);
-    const fan = getOverviewFan(world.id, compact);
+  const edges: EnergyEdge[] = overviewWorlds.flatMap(({ world, spine, fan, stagger, color, light }, worldIndex) => {
     const worldEvent = worldIndex === levelWorldIndex ? levelUp : undefined;
     const fanOrigin = worldEvent ? fan.leaves[levelLeafIndex]?.from : undefined;
     const stemIndex = fan.stems.findIndex(({ to }) => to.x === fanOrigin?.x && to.y === fanOrigin?.y);
     return [
-      { ...spine, id: `${world.id}-trunk`, color: world.color, light: world.light, depth: 'spine', delay: 140 + worldIndex * 85, active: true,
+      { ...spine, id: `${world.id}-trunk`, color, light, depth: 'spine', delay: 140 + stagger * 60, active: true,
         pulse: levelUpPulse(worldEvent, trunkStart, trunkDuration) },
       ...fan.stems.map((stem, index): EnergyEdge => ({
-        ...stem, id: `${world.id}-stem-${index}`, color: world.color, light: world.light, depth: 'twig', delay: 680 + worldIndex * 85 + index * 58,
+        ...stem, id: `${world.id}-stem-${index}`, color, light, depth: 'twig', delay: 680 + stagger * 60 + index * 58,
         pulse: levelUpPulse(index === stemIndex ? worldEvent : undefined, worldArrival, stemDuration),
       })),
-      ...fan.leaves.slice(0, countCrownLeaves(world)).map((entry, index): EnergyEdge => ({
-        ...entry, id: `${world.id}-fan-${index}`, color: world.color, light: world.light,
-        depth: 'leaf', delay: (compact ? 810 : 1030) + worldIndex * 70 + index * 32, quiet: index % 3 === 0,
+      ...fan.leaves.map((entry, index): EnergyEdge => ({
+        ...entry, id: `${world.id}-fan-${index}`, color, light,
+        depth: 'leaf', delay: (compact ? 810 : 1030) + stagger * 70 + Math.min(index, 16) * 32, quiet: index % 3 === 0,
         pulse: levelUpPulse(index === levelLeafIndex ? worldEvent : undefined, leafStart, leafDuration),
       })),
     ];
   });
-  const confluence = edges[0]?.from;
+  const confluence = overviewWorlds.find(({ added }) => !added)?.spine.from;
+  const visibleOrbits = expanded
+    ? [192, 259, 328, 397, 474, 565, 674, 790].map((radius): CrownOrbit => (
+      { center: root, radius: { x: radius, y: radius }, color: '#91b5df' }
+    ))
+    : overviewOrbits.filter((_, index) => !CROWN_WORLDS[index] || worlds.some(({ id }) => id === CROWN_WORLDS[index].id));
 
   return (
-    <section className="crown-overview" data-compact={compact} aria-labelledby="crown-overview-title">
+    <section className="crown-overview" data-compact={compact} data-expanded={expanded} data-can-add={Boolean(onAddWorld)} aria-labelledby="crown-overview-title">
       <header className="crown-overview-heading">
         <h1 id="crown-overview-title" tabIndex={-1}><GitBranch aria-hidden="true" /> Дерево навыков</h1>
+        {onAddWorld && <button type="button" className="action action-small crown-add-world" aria-haspopup="dialog" onClick={onAddWorld}>
+          <Plus size={16} aria-hidden="true" /> Добавить мир
+        </button>}
       </header>
-      <MapViewport key={space.width} mode="overview" aspectRatio={space.width / space.height}
+      <MapViewport key={space.width} mode="overview" aspectRatio={layout.viewRatio} scene={expanded ? space : undefined} initialZoom={expanded && compact ? 1.9 : 1}
         milestone={levelUp && <LevelUpMark key={levelUp.id} event={levelUp} name={levelUp.name} className="crown-map-level-mark" delay={leveled ? worldArrival : 230} />}>
-        {!compact && <ConstellationOrbits orbits={overviewOrbits} space={space} />}
+        {(expanded || !compact) && <ConstellationOrbits orbits={visibleOrbits} space={space} quiet={expanded} />}
         <EnergyFibers space={space} edges={edges} />
-        {!compact && confluence && <span className="crown-confluence crown-reveal" style={anchorStyle(confluence, space, 86, 185)}><Star /></span>}
+        {!expanded && !compact && confluence && <span className="crown-confluence crown-reveal" style={anchorStyle(confluence, space, 86, 185)}><Star /></span>}
         <button type="button" className="crown-node crown-node-root crown-reveal" aria-label="Иггдрасиль — мои навыки" onClick={onLibrary}
           style={{ ...anchorStyle(root, space, rootSize, 35), ...rootTone }}>
           <Medallion root />
           {levelUp && <LevelUpFlare key={levelUp.id} delay={leveled ? 130 : 270} />}
           <span className="crown-node-caption"><strong>Иггдрасиль</strong></span>
         </button>
-        {worlds.map((world, worldIndex) => {
-          const anchor = getOverviewAnchor(world.id, compact);
-          const leaves = world.branches.flatMap((branch) => branch.leaves.map((leaf) => ({ branch, leaf })));
+        {overviewWorlds.map(({ world, center, entries, previews, skillCount, added, stagger, color, light }, worldIndex) => {
+          const satelliteSize = expanded ? 43 : compact ? 31 : 58;
           return (
-            <div key={world.id} data-world={world.id} style={crownTone(world.color, world.light)}>
-              <button type="button" className="crown-node crown-node-world crown-reveal"
-                style={anchorStyle(anchor.center, space, worldSize, 570 + worldIndex * 85)} onClick={() => onWorld(world.id)}
-                aria-label={`${world.title} — ${world.subtitle}, ${skillCountLabel(countCrownLeaves(world))}`}>
+            <div key={world.id} data-world={world.id} style={crownTone(color, light)}>
+              <button type="button" className="crown-node crown-node-world crown-reveal" data-world={world.id} data-optional={added}
+                style={anchorStyle(center, space, worldSize, 570 + stagger * 85)} onClick={() => onWorld(world.id)}
+                aria-label={`${world.title} — ${world.subtitle}, ${skillCountLabel(skillCount)}`} title={world.title}>
                 <Medallion />
                 {levelUp && worldIndex === levelWorldIndex && <LevelUpFlare key={levelUp.id} delay={worldArrival - 35} />}
-                <span className="crown-node-caption"><strong>{world.title} <ArrowUpRight size="0.68em" aria-hidden="true" /></strong><small>{skillCountLabel(countCrownLeaves(world))}</small></span>
+                <span className="crown-node-caption"><strong><span>{world.title}</span>{!expanded && <ArrowUpRight size="0.68em" aria-hidden="true" />}</strong><small>{skillCountLabel(skillCount)}</small></span>
               </button>
-              {anchor.entries.slice(0, leaves.length).map((entry, index) => {
-                const item = leaves[index];
+              {previews.map(({ branch, leaf }, index) => {
+                const position = anchorStyle(entries[index], space, satelliteSize + (index % 3 === 0 ? 8 : 0), (compact ? 970 : 1150) + stagger * 70 + Math.min(index, 16) * 32);
+                const title = leaf?.title ?? branch.title;
                 return (
-                  <button className="crown-satellite crown-reveal" type="button" tabIndex={-1} key={item.leaf.id}
-                    style={anchorStyle(entry, space, (compact ? 31 : 58) + (index % 3 === 0 ? 8 : 0), (compact ? 970 : 1150) + worldIndex * 70 + index * 32)}
-                    aria-label={`${world.title}: ${item.leaf.title}`} title={item.leaf.title}
-                    onClick={() => onWorld(world.id, item.branch, item.leaf)}>
+                  <button className="crown-satellite crown-reveal" type="button" tabIndex={-1} key={leaf ? `leaf-${leaf.id}` : `branch-${branch.id}`}
+                    style={position}
+                    aria-label={`${world.title}: ${title}`} title={title}
+                    onClick={() => onWorld(world.id, branch, leaf)}>
                     <Star />
                     {levelUp && worldIndex === levelWorldIndex && index === levelLeafIndex && <LevelUpFlare key={levelUp.id} delay={leafStart + leafDuration - 30} />}
                   </button>
@@ -102,9 +135,9 @@ export function CrownOverview({ compact, worlds, levelUp, onWorld, onLibrary }: 
           );
         })}
       </MapViewport>
-      <nav className="crown-compact-worlds" aria-label="Миры Иггдрасиля">
-        {worlds.map((world) => <button key={world.id} data-world={world.id} type="button" onClick={() => onWorld(world.id)} style={crownTone(world.color, world.light)}><Star />{world.title}<ArrowUpRight size={14} aria-hidden="true" /></button>)}
-      </nav>
+      {worlds.length > 0 && <nav className="crown-compact-worlds" aria-label="Миры Иггдрасиля">
+        {worlds.map((world) => <button key={world.id} data-world={world.id} type="button" onClick={() => onWorld(world.id)} style={crownTone(world.color, world.light)}><Star /><span>{world.title}</span><ArrowUpRight size={14} aria-hidden="true" /></button>)}
+      </nav>}
     </section>
   );
 }

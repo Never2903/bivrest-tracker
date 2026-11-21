@@ -4,9 +4,9 @@ import { BatteryCharging, ChevronDown, Leaf, Pause, Pencil } from 'lucide-react'
 import { buildCrownWorlds, findCrownNode } from '../../data/crownTree';
 import { useApexStore } from '../../store/useApexStore';
 import type { Habit, HabitMark, HabitPlan } from '../../types/apex';
-import { EFFORT_LABELS, getHabitMark, getHabitTrajectory, hasHabitSpace, isHabitActive, isHabitDue, isRecoveryOpportunity, MAX_ACTIVE_HABITS } from '../../utils/behavior';
-import { addDaysISO, formatShortRuDate, getLastNDays } from '../../utils/date';
-import { readHabitSession, startHabitSession, toggleHabitSession, writeHabitSession, type HabitSession } from '../../utils/habitSession';
+import { EFFORT_LABELS, getHabitMark, getHabitTrajectory, getNextPlannedHabit, hasHabitSpace, isHabitActive, isHabitDue, isRecoveryOpportunity, MAX_ACTIVE_HABITS } from '../../utils/behavior';
+import { formatShortRuDate, getLastNDays } from '../../utils/date';
+import { getHabitSessionTarget, readHabitSession, startHabitSession, toggleHabitSession, writeHabitSession, type HabitSession } from '../../utils/habitSession';
 import { useToday } from '../../utils/useToday';
 import { ConsistencyPanel } from './ConsistencyPanel';
 import { GjallarhornDashboard } from './GjallarhornDashboard';
@@ -28,33 +28,44 @@ export function HabitsEnergyTracker() {
   const spheres = useApexStore((state) => state.spheres);
   const layout = useApexStore((state) => state.crownLayout);
   const reflections = useApexStore((state) => state.reflections);
+  const habitFocusRequested = useApexStore((state) => state.habitFocusRequested);
   const notify = useApexStore((state) => state.showNotice);
   const [editing, setEditing] = useState<Habit | 'new' | null>(null);
   const [selectedDay, setSelectedDay] = useState<string>();
   const [selectedHabit, setSelectedHabit] = useState<string>();
-  const [session, setSession] = useState(readHabitSession);
-  const [scene, setScene] = useState<Scene>('dashboard');
+  const [initial] = useState(() => {
+    const saved = readHabitSession();
+    if (!habitFocusRequested) return { session: saved, open: false };
+    if (getHabitSessionTarget(saved, today, habits, reflections)) return { session: saved, open: true };
+    const next = reflections[today] ? undefined : getNextPlannedHabit(habits, today);
+    if (!next) return { session: saved, open: false };
+    const mode = isRecoveryOpportunity(next, today) ? 'minimum' : 'full';
+    return { session: startHabitSession(next.id, today, mode, next.plan.expectedMinutes, Date.now()), open: true };
+  });
+  const [session, setSession] = useState(initial.session);
+  const [scene, setScene] = useState<Scene>(initial.open ? 'session' : 'dashboard');
   const [completion, setCompletion] = useState<CompletedHabit>();
   const reduced = useReducedMotion();
   const page = useRef<HTMLDivElement>(null);
   const formOpener = useRef<HTMLButtonElement>();
-  const moveFocus = useRef(false);
+  const moveFocus = useRef(initial.open);
   const finishedSession = useRef<HabitSession>();
   const day = selectedDay ?? today;
   const dayHabits = habits.filter((habit) => (habit.plan && isHabitDue(habit, day)) || getHabitMark(habit, day));
   const planned = dayHabits.filter(hasPlan);
-  const unmarked = planned.filter((habit) => !getHabitMark(habit, day));
-  const next = unmarked.find((habit) => isRecoveryOpportunity(habit, day)) ?? unmarked[0];
+  const next = getNextPlannedHabit(planned, day);
   const focus = planned.find((habit) => habit.id === selectedHabit) ?? next ?? planned[0];
-  const runHabit = session && session.date >= addDaysISO(today, -1) && session.date <= today && !reflections[session.date]
-    ? habits.find((habit): habit is PlannedHabit => hasPlan(habit) && habit.id === session.habitId && isHabitDue(habit, session.date))
-    : undefined;
+  const runHabit = getHabitSessionTarget(session, today, habits, reflections);
   const shownHabit = scene === 'session' ? runHabit : focus;
   const skill = shownHabit?.skillId ? skills.find((item) => item.id === shownHabit.skillId) : undefined;
   const sphere = spheres.find((item) => item.id === shownHabit?.sphereId);
   const worlds = useMemo(() => buildCrownWorlds(skills, layout), [skills, layout]);
   const skillGroup = findCrownNode(worlds, skill?.id)?.world.title ?? sphere?.name;
   const view = scene === 'session' && (!runHabit || !session) ? 'dashboard' : scene;
+
+  useEffect(() => {
+    if (initial.open) writeHabitSession(initial.session);
+  }, [initial]);
 
   useEffect(() => {
     if (!session || runHabit) return;

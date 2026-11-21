@@ -1,6 +1,7 @@
 import type { LifeSphere, Skill, SphereId } from '../types/apex.ts';
 
-export type WorldId = 'midgard' | 'asgard' | 'alfheim';
+export type BaseWorldId = 'midgard' | 'asgard' | 'alfheim';
+export type WorldId = BaseWorldId | 'jotunheim' | 'svartalfheim' | 'niflheim' | 'vanaheim' | 'muspelheim' | 'helheim';
 
 export interface CrownLeaf {
   id: string;
@@ -26,8 +27,8 @@ export interface CrownWorld {
   color: string;
   light: string;
   ornament: 'leaves' | 'mountain' | 'lotus';
-  initialBranch: string;
-  initialLeaf: string;
+  initialBranch?: string;
+  initialLeaf?: string;
   branches: CrownBranch[];
 }
 
@@ -37,7 +38,8 @@ export interface CrownWorldEdit {
   branches: { id: string; title: string }[];
 }
 
-export type CrownLayout = Partial<Record<WorldId, CrownWorldEdit & { hiddenNodes?: string[] }>>;
+type CrownWorldLayout = { hiddenNodes?: string[] } & (CrownWorldEdit & { removed?: false } | { removed: true });
+export type CrownLayout = Partial<Record<WorldId, CrownWorldLayout>>;
 
 export const CROWN_XP = 25;
 export const CROWN_BRANCH_LIMIT = 18;
@@ -116,6 +118,50 @@ export const CROWN_WORLDS: CrownWorld[] = [
   },
 ];
 
+function createOptionalWorld(world: Omit<CrownWorld, 'initialBranch' | 'initialLeaf' | 'branches'>): CrownWorld {
+  return { ...world, branches: [] };
+}
+
+export const CROWN_OPTIONAL_WORLDS = [
+  createOptionalWorld({
+    id: 'jotunheim', title: 'Йотунхейм', subtitle: 'Испытания и выносливость', sphereId: 'sport',
+    color: '#a6b8d5', light: '#edf4ff', ornament: 'mountain',
+  }),
+  createOptionalWorld({
+    id: 'svartalfheim', title: 'Свартальфхейм', subtitle: 'Ремесло и технологии', sphereId: 'university',
+    color: '#d8a088', light: '#ffe9d9', ornament: 'mountain',
+  }),
+  createOptionalWorld({
+    id: 'niflheim', title: 'Нифльхейм', subtitle: 'Тишина и созерцание', sphereId: 'personal',
+    color: '#9cdef4', light: '#e8fbff', ornament: 'lotus',
+  }),
+  createOptionalWorld({
+    id: 'vanaheim', title: 'Ванахейм', subtitle: 'Отношения и забота', sphereId: 'personal',
+    color: '#bbdc8d', light: '#f2ffdc', ornament: 'leaves',
+  }),
+  createOptionalWorld({
+    id: 'muspelheim', title: 'Муспельхейм', subtitle: 'Инициатива и действие', sphereId: 'business',
+    color: '#ff8b72', light: '#fff0e2', ornament: 'mountain',
+  }),
+  createOptionalWorld({
+    id: 'helheim', title: 'Хельхейм', subtitle: 'Память и размышления', sphereId: 'personal',
+    color: '#c6a9ec', light: '#f7ecff', ornament: 'lotus',
+  }),
+];
+
+export const CROWN_WORLD_TEMPLATES = [...CROWN_WORLDS, ...CROWN_OPTIONAL_WORLDS];
+
+export function getActiveCrownWorldTemplates(layout: CrownLayout): CrownWorld[] {
+  // Keep the original three positions, then use the order in which worlds were added.
+  const originalWorlds = CROWN_WORLDS.filter((world) => !layout[world.id]?.removed);
+  const addedWorlds = Object.keys(layout).flatMap((id) => {
+    const world = CROWN_OPTIONAL_WORLDS.find((item) => item.id === id);
+    const saved = world && layout[world.id];
+    return world && saved && !saved.removed ? [world] : [];
+  });
+  return [...originalWorlds, ...addedWorlds];
+}
+
 export function countCrownLeaves(world: CrownWorld) {
   return world.branches.reduce((sum, branch) => sum + branch.leaves.length, 0);
 }
@@ -126,12 +172,13 @@ export function skillCountLabel(count: number) {
   return `${count} ${suffix}`;
 }
 
-const templates = CROWN_WORLDS.flatMap((world) => world.branches.flatMap((branch) => branch.leaves.map((leaf) => ({ world, branch, leaf }))));
+const templates = CROWN_WORLD_TEMPLATES.flatMap((world) => world.branches.flatMap((branch) => branch.leaves.map((leaf) => ({ world, branch, leaf }))));
 export const findCrownTemplate = (id: string | undefined) => id ? templates.find(({ leaf }) => leaf.id === id || leaf.existingId === id) : undefined;
 
 export function buildCrownWorlds(skills: Skill[], layout: CrownLayout): CrownWorld[] {
-  const worlds = CROWN_WORLDS.map((world) => {
-    const custom = layout[world.id];
+  const worlds = getActiveCrownWorldTemplates(layout).map((world) => {
+    const saved = layout[world.id];
+    const custom = saved?.removed ? undefined : saved;
     return {
       ...world, title: custom?.title ?? world.title, subtitle: custom?.subtitle ?? world.subtitle,
       branches: (custom?.branches ?? world.branches).map(({ id, title }): CrownBranch => ({ id, title, leaves: [] })),
@@ -141,12 +188,18 @@ export function buildCrownWorlds(skills: Skill[], layout: CrownLayout): CrownWor
   const used = new Set<string>();
   const byId = new Map(skills.map((skill) => [skill.id, skill]));
   const byNode = new Map(skills.filter((skill) => skill.crownNodeId).map((skill) => [skill.crownNodeId, skill]));
-  const visibleTemplates = templates.filter(({ world, leaf }) => !layout[world.id]?.hiddenNodes?.includes(leaf.id));
-  const exact = visibleTemplates.map(({ leaf }) => byNode.get(leaf.id) ?? byId.get(leaf.id) ?? (leaf.existingId ? byId.get(leaf.existingId) : undefined));
-  const reserved = new Set(exact.map((skill) => skill?.id));
+  const visibleWorldIds = new Set(worlds.map((world) => world.id));
+  const visibleTemplates = templates.flatMap((template) => {
+    const { world, leaf } = template;
+    if (layout[world.id]?.hiddenNodes?.includes(leaf.id)) return [];
+    const exact = byNode.get(leaf.id) ?? byId.get(leaf.id) ?? (leaf.existingId ? byId.get(leaf.existingId) : undefined);
+    const moved = exact?.crownBranchId && branches.has(exact.crownBranchId);
+    return visibleWorldIds.has(world.id) || moved ? [{ ...template, exact }] : [];
+  });
+  const reserved = new Set(visibleTemplates.map(({ exact }) => exact?.id));
 
-  visibleTemplates.forEach(({ world, branch, leaf }, index) => {
-    const match = exact[index] ?? skills.find((skill) => !reserved.has(skill.id) && !used.has(skill.id) && skill.crownBranchId === undefined
+  visibleTemplates.forEach(({ world, branch, leaf, exact }) => {
+    const match = exact ?? skills.find((skill) => !reserved.has(skill.id) && !used.has(skill.id) && skill.crownBranchId === undefined
       && !skill.crownNodeId && skill.sphereId === (leaf.sphereId ?? world.sphereId) && skill.name.toLocaleLowerCase('ru') === leaf.title.toLocaleLowerCase('ru'));
     const skill = match && !used.has(match.id) ? match : undefined;
     if (skill) used.add(skill.id);

@@ -11,6 +11,7 @@ import { DailyTimeline } from './components/timeline/DailyTimeline';
 import { FocusTimerOverlay } from './components/timeline/FocusTimerOverlay';
 import { Notice } from './components/ui/Notice';
 import { useApexStore } from './store/useApexStore';
+import { useCloudStatus } from './sync/cloud';
 import type { ScreenId } from './types/apex';
 import { useTheme } from './utils/theme';
 import './components/skills/crown.css';
@@ -24,6 +25,7 @@ export const App: React.FC = () => {
   const isCommandPaletteOpen = useApexStore((s) => s.isCommandPaletteOpen);
   const setCommandPaletteOpen = useApexStore((s) => s.setCommandPaletteOpen);
   const theme = useApexStore((state) => state.theme);
+  const { phase, scope, canEdit } = useCloudStatus();
   const [mapVisit, setMapVisit] = useState(0);
   useTheme(theme);
 
@@ -38,15 +40,7 @@ export const App: React.FC = () => {
   }, [setActiveScreen]);
 
   useEffect(() => {
-    const tracker = activeScreen === 'dashboard' && window.location.hash === '#bivrest-tracker'
-      ? document.getElementById('bivrest-tracker')
-      : null;
-    if (!tracker) {
-      window.scrollTo(0, 0);
-      return;
-    }
-    const frame = window.requestAnimationFrame(() => tracker.scrollIntoView({ block: 'start', behavior: 'instant' }));
-    return () => window.cancelAnimationFrame(frame);
+    window.scrollTo(0, 0);
   }, [activeScreen]);
 
   // Global keyboard shortcuts: Cmd/Ctrl + K (works on any layout via e.code === 'KeyK') and 1..5
@@ -86,9 +80,22 @@ export const App: React.FC = () => {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="atlas-shell" data-screen={activeScreen}>
+      <div className="atlas-shell" data-screen={activeScreen} key={scope}>
         <CrownHeader active={activeScreen} onNavigate={navigate} />
-        {activeScreen === 'skills' ? (
+        {canEdit && phase === 'conflict' && <aside className="atlas-content">
+          <div className="inset flex flex-wrap items-center justify-between gap-2 p-3" role="status">
+            <p className="text-sm">Записи изменились на другом устройстве. Откройте настройки, чтобы выбрать версию.</p>
+            <button type="button" className="action action-small" onClick={() => useApexStore.getState().setSettingsOpen(true)}>К синхронизации</button>
+          </div>
+        </aside>}
+        {!canEdit ? (
+          <main className="atlas-content" id="workspace-content" tabIndex={-1}>
+            <section className="inset grid justify-items-start gap-3 p-5">
+              <h1 className="section-title">{phase === 'checking' || phase === 'loading' ? 'Загружаем записи' : phase === 'setup' ? 'Подключите свои записи' : 'Облачные записи пока недоступны'}</h1>
+              {phase !== 'checking' && <button type="button" className="action" onClick={() => useApexStore.getState().setSettingsOpen(true)}>Открыть синхронизацию</button>}
+            </section>
+          </main>
+        ) : activeScreen === 'skills' ? (
           <Suspense fallback={<main className="atlas-content" id="workspace-content" tabIndex={-1}><p role="status" className="secondary text-sm">Открываем карту…</p></main>}>
             <CrownTree key={mapVisit} />
           </Suspense>

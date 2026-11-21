@@ -26,7 +26,7 @@ function CommandSearch({ onClose, onCreate }: { onClose: () => void; onCreate: (
   const actions = [
     ...NAV_ITEMS.map(({ id, icon, title, label, shortcut }) => ({ key: id, icon, label, search: title, hint: shortcut, action: () => { onClose(); navigate(id); } })),
     { key: 'add', icon: Plus, label: 'Новая задача', hint: '', action: onCreate },
-    { key: 'assistant', icon: Sparkles, label: 'Помощник GPT', hint: '', action: () => { onClose(); openAssistant(); } },
+    { key: 'assistant', icon: Sparkles, label: 'ИИ-помощник', hint: '', action: () => { onClose(); openAssistant(); } },
     { key: 'settings', icon: Settings2, label: 'Настройки', hint: '', action: () => { onClose(); openSettings(true); } },
   ].filter((item) => `${item.label} ${'search' in item ? item.search : ''}`.toLowerCase().includes(query.trim().toLowerCase()));
 

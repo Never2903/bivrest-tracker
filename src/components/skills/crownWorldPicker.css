@@ -1,0 +1,93 @@
+.surface-dialog.crown-world-picker {
+  border-color: color-mix(in srgb, var(--brand) 44%, var(--line));
+  background: radial-gradient(ellipse at 30% 0, var(--brand-fill), transparent 58%), var(--surface);
+}
+
+.crown-world-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 208px), 1fr));
+  gap: 8px;
+  min-width: 0;
+  max-height: max(100px, calc(100dvh - 224px));
+  margin: -4px;
+  padding: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.crown-world-option {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 9px;
+  min-height: 65px;
+  padding: 8px 10px 8px 8px;
+  border: 1px solid var(--control);
+  border-radius: 12px;
+  background: var(--inset);
+  cursor: pointer;
+  transition: background-color 170ms var(--ease), border-color 170ms var(--ease), box-shadow 170ms var(--ease);
+}
+
+.crown-world-option:hover {
+  border-color: color-mix(in srgb, var(--star-color) 45%, var(--control));
+  background: var(--hover);
+}
+
+.crown-world-option:has(input:checked) {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--star-color) 10%, var(--inset));
+  box-shadow: inset 0 0 14px var(--brand-fill);
+}
+
+.crown-world-option:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.crown-world-option input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--brand);
+  cursor: pointer;
+  outline: none;
+}
+
+.crown-world-option-emblem {
+  --art-tint: saturate(.72);
+  position: relative;
+  aspect-ratio: 1;
+  border: 1px solid color-mix(in srgb, var(--star-color) 42%, transparent);
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--star-color) 46%, #071525), #071525 74%);
+}
+
+.crown-world-option-text {
+  display: grid;
+  gap: 3px;
+  font-size: 14px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.crown-world-option-text strong {
+  font-weight: 620;
+}
+
+.crown-world-option-text small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+@media (max-width: 470px) and (max-height: 640px) {
+  .crown-world-picker .dialog-header {
+    margin-bottom: 12px;
+    padding-bottom: 12px;
+  }
+
+  .crown-world-options {
+    gap: 6px;
+    max-height: max(100px, calc(100dvh - 194px));
+  }
+  .crown-world-option { min-height: 56px; padding-block: 6px; }
+}

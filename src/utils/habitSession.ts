@@ -1,8 +1,14 @@
-import type { HabitMark } from '../types/apex';
-import { isDay } from './behavior';
+import type { DailyReflection, Habit, HabitMark, HabitPlan } from '../types/apex';
+import { getHabitMark, isDay, isHabitDue } from './behavior';
+import { addDaysISO } from './date';
 
 const SESSION_KEY = 'crown-habit-session';
 const MINUTE = 60_000;
+let sessionKey = SESSION_KEY;
+
+export function setHabitSessionScope(scope: string) {
+  sessionKey = scope ? `${SESSION_KEY}:${scope}` : SESSION_KEY;
+}
 
 export interface HabitSession {
   habitId: string;
@@ -11,6 +17,12 @@ export interface HabitSession {
   duration: number;
   played: number;
   startedAt: number | null;
+}
+
+export function getHabitSessionTarget(session: HabitSession | null, today: string, habits: Habit[], reflections: Record<string, DailyReflection>) {
+  if (!session || session.date < addDaysISO(today, -1) || session.date > today || reflections[session.date]) return undefined;
+  return habits.find((habit): habit is Habit & { plan: HabitPlan } =>
+    Boolean(habit.plan) && habit.id === session.habitId && isHabitDue(habit, session.date) && getHabitMark(habit, session.date) !== 'full');
 }
 
 export function startHabitSession(habitId: string, date: string, mode: HabitMark, minutes: number, now: number): HabitSession {
@@ -30,7 +42,7 @@ export function toggleHabitSession(session: HabitSession, now: number): HabitSes
 
 export function readHabitSession(): HabitSession | null {
   try {
-    const raw = window.sessionStorage.getItem(SESSION_KEY);
+    const raw = window.sessionStorage.getItem(sessionKey);
     if (!raw) return null;
     const data = JSON.parse(raw) as Partial<HabitSession> | null;
     if (!data || typeof data.habitId !== 'string' || !isDay(data.date) || (data.mode !== 'full' && data.mode !== 'minimum')) return null;
@@ -46,8 +58,8 @@ export function readHabitSession(): HabitSession | null {
 
 export function writeHabitSession(session: HabitSession | null) {
   try {
-    if (session) window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
-    else window.sessionStorage.removeItem(SESSION_KEY);
+    if (session) window.sessionStorage.setItem(sessionKey, JSON.stringify(session));
+    else window.sessionStorage.removeItem(sessionKey);
   } catch {
     // The timer still works in memory when storage is unavailable.
   }

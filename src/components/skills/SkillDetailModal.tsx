@@ -45,7 +45,7 @@ export function SkillDetailModal({ skill, today, onClose, onEdit, readOnly = fal
       <div className="space-y-4">
         <div className="flex flex-wrap gap-2">
           {onEdit && <button type="button" className="action action-small" onClick={onEdit}><Pencil size={15} aria-hidden="true" /> Редактировать навык</button>}
-          <button type="button" className="action action-small action-violet" onClick={() => openAssistant(summarizeSkill(skill.name, skill.description, skill.practiceMinutes ?? 25, today, skill))}><Sparkles size={15} aria-hidden="true" /> Разобрать с GPT</button>
+          <button type="button" className="action action-small action-violet" onClick={() => openAssistant(summarizeSkill(skill.name, skill.description, skill.practiceMinutes ?? 25, today, skill))}><Sparkles size={15} aria-hidden="true" /> Разобрать с ИИ</button>
         </div>
         <section className="skill-stats-progress inset p-4" aria-label="Прогресс уровня">
           {levelUp && <LevelUpMark key={levelUp.id} event={levelUp} />}

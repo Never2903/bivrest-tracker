@@ -1,100 +1,197 @@
-import { useState } from 'react';
-import { ArrowRight, CalendarDays, Check, ChevronDown, Compass, MoonStar, NotebookPen, Pencil } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowRight, BarChart3, CalendarDays, Check, ChevronDown, Clock3, MoonStar, NotebookPen, Pencil, Play, Plus, Sprout, Sun } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
-import { addDaysISO, formatDayWithWeekday } from '../../utils/date';
-import { isIntentionalTask } from '../../utils/behavior';
-import { progressPercent } from '../../utils/progress';
+import type { TaskBlock } from '../../types/apex';
+import { getNextPlannedHabit, isIntentionalTask, isRecoveryOpportunity } from '../../utils/behavior';
+import { addDaysISO, formatDayWithWeekday, formatDurationRu, timeToMinutes } from '../../utils/date';
+import { getHabitSessionTarget, readHabitSession } from '../../utils/habitSession';
 import { useToday } from '../../utils/useToday';
-import { DailyBigThree } from './DailyBigThree';
-import { EnglishActivityCard } from './EnglishActivityCard';
 import { HabitTodayList } from '../habits/HabitTodayList';
 import { ConsistencyPanel } from '../habits/ConsistencyPanel';
+import { art, Star } from '../skills/CrownVisuals';
+import { CreateTaskModal } from '../timeline/CreateTaskModal';
+import { DailyBigThree } from './DailyBigThree';
+import { PinnedActivityCard } from './PinnedActivityCard';
 import { ShutdownDialog } from './ShutdownDialog';
 import { DayAllocationBar } from './BalanceCards';
 import { BivrestTracker } from './BivrestTracker';
 import { ProfileLevelCard } from './ProfileLevelCard';
-import { AtlasHero, AtlasReadout } from '../layout/AtlasHero';
-import { art } from '../skills/CrownVisuals';
+import './today.css';
 
 const shortcuts = [
-  { screen: 'skills', realm: 'asgard', marker: 'Иггдрасиль', title: 'Дерево навыков', description: 'Ветви, уровни и история', image: art.mountain },
-  { screen: 'habits', realm: 'midgard', marker: 'Мидгард', title: 'Привычки и энергия', description: 'Повторения и самочувствие', image: art.leaves },
-  { screen: 'review', realm: 'alfheim', marker: 'Летопись', title: 'Итоги недели', description: 'Результаты и опыт', image: art.lotus },
+  { screen: 'skills', title: 'Дерево навыков' },
+  { screen: 'habits', title: 'Привычки и энергия' },
+  { screen: 'review', title: 'Итоги недели' },
 ] as const;
+
+function nextTask(tasks: TaskBlock[], currentMinute: number) {
+  const remaining = tasks.filter((task) => !task.isCompleted);
+  const scheduled = remaining.filter((task) => task.startTime)
+    .sort((first, second) => (first.startTime ?? '').localeCompare(second.startTime ?? ''));
+  const flexible = remaining.filter((task) => !task.startTime);
+  const upcoming = scheduled.find((task) => task.startTime && timeToMinutes(task.startTime) + task.durationMinutes > currentMinute);
+  return upcoming ?? flexible.find((task) => task.isBigThree) ?? flexible[0] ?? scheduled[0];
+}
+
+function localMinute() {
+  const now = new Date();
+  return now.getHours() * 60 + now.getMinutes();
+}
 
 export function CommandCenter() {
   const today = useToday();
   const tasks = useApexStore((state) => state.tasks);
-  const reflection = useApexStore((state) => state.reflections[today]);
-  const previous = useApexStore((state) => state.reflections[addDaysISO(today, -1)]);
+  const habits = useApexStore((state) => state.habits);
+  const reflections = useApexStore((state) => state.reflections);
   const navigate = useApexStore((state) => state.setActiveScreen);
-  const [closing, setClosing] = useState(false);
+  const focus = useApexStore((state) => state.setActiveFocusTask);
+  const startHabit = useApexStore((state) => state.openHabitFocus);
+  const [dialog, setDialog] = useState<'priority' | 'closing'>();
+  const [minute, setMinute] = useState(localMinute);
+  const progress = useRef<HTMLDetailsElement>(null);
 
+  useEffect(() => {
+    const refresh = () => setMinute(localMinute());
+    const interval = window.setInterval(refresh, 30_000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
+
+  useEffect(() => {
+    let frame = 0;
+    function openTracker() {
+      if (window.location.hash !== '#bivrest-tracker' || !progress.current) return;
+      progress.current.open = true;
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => document.getElementById('bivrest-tracker')?.scrollIntoView());
+    }
+    openTracker();
+    window.addEventListener('hashchange', openTracker);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('hashchange', openTracker);
+    };
+  }, []);
+
+  const reflection = reflections[today];
+  const previous = reflections[addDaysISO(today, -1)];
   const day = tasks.filter((task) => isIntentionalTask(task, today));
   const priorities = day.filter((task) => task.isBigThree);
+  const completedPriorities = priorities.filter((task) => task.isCompleted).length;
   const done = day.filter((task) => task.isCompleted).length;
+  const total = day.length + (reflection ? reflection.movedToBacklog + reflection.movedToTomorrow : 0);
+  const next = reflection ? undefined : nextTask(day, minute);
+  const hasPassed = next?.startTime && timeToMinutes(next.startTime) + next.durationMinutes <= minute;
+  const session = readHabitSession();
+  const runningHabit = getHabitSessionTarget(session, today, habits, reflections);
+  const habit = runningHabit ?? (!reflection ? getNextPlannedHabit(habits, today) : undefined);
+  const recovery = habit && !runningHabit && isRecoveryOpportunity(habit, today);
+
   return (
-    <div className="atlas-page">
-      <AtlasHero title="Сегодня" realm="dawn" eyebrow={<time dateTime={today}>{formatDayWithWeekday(today)}</time>}
-        subtitle={reflection ? 'День закрыт. Итоги сохранены, остальное перенесено в план.' : 'Выберите главное и выделите время на то, что для вас важно.'}
-        aside={<AtlasReadout value={day.length ? <>{done} <span>/ {day.length}</span></> : '—'} label={day.length ? 'Задач выполнено' : 'Пока нет задач'} progress={progressPercent(done, day.length)} />}>
-        <button type="button" className="action action-primary" onClick={() => navigate('timeline')}><CalendarDays size={16} aria-hidden="true" /> Открыть расписание <ArrowRight size={15} aria-hidden="true" /></button>
-      </AtlasHero>
-
-      {!reflection && previous?.nextStep && (
-        <aside className="inset flex items-start gap-3 px-4 py-3 text-sm">
-          <Compass size={17} className="subtle mt-0.5 shrink-0" aria-hidden="true" />
-          <div><span className="eyebrow block">Первый шаг на сегодня</span><p className="mt-0.5 break-words">{previous.nextStep}</p></div>
-        </aside>
-      )}
-
-      <div className="today-grid grid gap-4">
-        <DailyBigThree today={today} priorities={priorities} closed={Boolean(reflection)} />
-        <EnglishActivityCard today={today} />
-      </div>
-      <section aria-labelledby="route-heading">
-        <header className="atlas-block-heading"><h2 id="route-heading">Ваши маршруты</h2></header>
-        <nav aria-label="Быстрые переходы" className="atlas-route-grid">
-          {shortcuts.map(({ screen, realm, marker, title, description, image }) => (
-            <button type="button" key={screen} className="atlas-route apex-card apex-card-hover" data-realm={realm} onClick={() => navigate(screen)}>
-              <img src={image} alt="" />
-              <span><span className="atlas-route-label">{marker}</span><span className="atlas-route-title">{title}</span><span className="atlas-route-note">{description}</span></span>
-              <ArrowRight size={18} className="atlas-route-arrow" aria-hidden="true" />
-            </button>
-          ))}
-        </nav>
-      </section>
-      <section className="space-y-4" aria-labelledby="balance-heading">
-        <header className="atlas-block-heading"><h2 id="balance-heading">Прогресс и баланс</h2><p>Время, цели и личные достижения</p></header>
-        <ProfileLevelCard today={today} />
-        <DayAllocationBar today={today} />
-        <BivrestTracker today={today} />
-      </section>
-
-      <details className="disclosure apex-card px-4 sm:px-5">
-        <summary className="py-1"><span className="flex items-center gap-2 text-sm font-medium"><NotebookPen size={16} className="subtle" aria-hidden="true" /> Привычки сегодня и история</span><ChevronDown size={16} className="subtle" aria-hidden="true" /></summary>
-        <div className="today-grid grid items-start gap-4 pb-4"><HabitTodayList today={today} /><ConsistencyPanel today={today} /></div>
-      </details>
-
-      <section className="apex-card atlas-closing panel" aria-labelledby="shutdown-title">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <span className="brand-tile grid h-10 w-10 shrink-0 place-items-center rounded-xl border">{reflection ? <Check size={17} className="success-text" aria-hidden="true" /> : <MoonStar size={17} aria-hidden="true" />}</span>
-            <div>
-              <h2 className="section-title" id="shutdown-title">{reflection ? 'День закрыт' : 'Закрытие дня'}</h2>
-              <p className="secondary mt-1 text-xs">{reflection ? 'Итог сохранён, незавершённые задачи разобраны.' : 'Отметьте, что получилось, и решите, куда уйдёт остальное.'}</p>
+    <div className="atlas-page today-page">
+      <header className="today-hero apex-card" data-closed={Boolean(reflection)}>
+        <div className="today-fjord" aria-hidden="true" />
+        <div className="today-hero-content">
+          <div className="today-heading">
+            <p className="atlas-kicker"><Star /><time dateTime={today}>{formatDayWithWeekday(today)}</time></p>
+            <h1 className="screen-title">Сегодня</h1>
+            <p className="today-count tabular">{total ? <><strong>{done} из {total}</strong> задач выполнено</> : 'Задач в плане пока нет'}</p>
+          </div>
+          <div className="today-next">
+            {next ? <>
+              <p className="eyebrow">{hasPassed ? 'Осталось по плану' : 'Ближайшее дело'}</p>
+              <h2>{next.title}</h2>
+              <p className="today-time tabular"><Clock3 size={15} aria-hidden="true" /> {next.startTime || 'Гибкое время'} · {formatDurationRu(next.durationMinutes)}</p>
+            </> : <>
+              <p className="eyebrow today-day-state">{reflection ? <MoonStar size={15} aria-hidden="true" /> : <Sun size={15} aria-hidden="true" />}
+                {reflection ? 'День закрыт' : day.length ? 'План выполнен' : 'Первый ориентир'}
+              </p>
+              <p className="today-next-note">{reflection ? 'Итог дня сохранён.' : day.length ? 'Все задачи на сегодня выполнены.' : 'Добавьте одно дело, с которого хотите начать.'}</p>
+            </>}
+            <div className="today-actions">
+              {next ? <button type="button" className="action action-primary" onClick={() => focus(next.id)}><Play size={16} aria-hidden="true" /> Открыть таймер</button>
+                : reflection || day.length ? <button type="button" className="action" onClick={() => setDialog('closing')}>{reflection ? 'Изменить итог' : 'Подвести итог'}</button>
+                  : <button type="button" className="action action-primary" onClick={() => setDialog('priority')}><Plus size={16} aria-hidden="true" /> Добавить приоритет</button>}
+              <button type="button" className="action action-quiet today-plan" onClick={() => navigate('timeline')}><CalendarDays size={15} aria-hidden="true" /> Весь план</button>
             </div>
           </div>
-          <button type="button" className="action action-small" onClick={() => setClosing(true)}>{reflection ? <><Pencil size={14} aria-hidden="true" /> Изменить итог</> : <>Закрыть день <ArrowRight size={14} aria-hidden="true" /></>}</button>
         </div>
-        {reflection && (reflection.win || reflection.nextStep) && (
-          <dl className="quiet-border mt-4 grid gap-3 border-t pt-4 text-sm">
-            {reflection.win && <div><dt className="eyebrow">Что получилось</dt><dd className="mt-1 whitespace-pre-wrap break-words">{reflection.win}</dd></div>}
-            {reflection.nextStep && <div><dt className="eyebrow">Первый шаг на завтра</dt><dd className="mt-1 whitespace-pre-wrap break-words">{reflection.nextStep}</dd></div>}
-          </dl>
-        )}
+      </header>
+
+      <section className="apex-card today-thread" aria-labelledby="today-thread-title">
+        <h2 id="today-thread-title" className="section-title">Нить дня</h2>
+        <ol>
+          <li>
+            <span className="today-thread-node" aria-hidden="true" />
+            <span className="eyebrow">Вчера</span>
+            <p>{previous?.nextStep || 'Без подсказки'}</p>
+          </li>
+          <li aria-current="step">
+            <span className="today-thread-node" aria-hidden="true"><img src={art.weave} alt="" /></span>
+            <span className="eyebrow">Сегодня</span>
+            <p>{reflection ? 'День завершён' : priorities.length ? `Приоритеты · ${completedPriorities}/${priorities.length}` : 'Выберите главное'}</p>
+          </li>
+          <li>
+            <span className="today-thread-node" aria-hidden="true" />
+            <span className="eyebrow">Завтра</span>
+            <p>{reflection?.nextStep || (reflection ? 'Шаг ещё не записан' : 'После закрытия дня')}</p>
+          </li>
+        </ol>
       </section>
-      {closing && <ShutdownDialog date={today} onClose={() => setClosing(false)} />}
+
+      <div className="today-work">
+        <DailyBigThree priorities={priorities} closed={Boolean(reflection)} onAdd={() => setDialog('priority')} showAdd={day.length > 0} />
+        <div className="today-daily">
+          <section aria-labelledby="today-habit-title" className="apex-card today-quick-card">
+            <span className="today-tile brand-tile"><Sprout size={19} aria-hidden="true" /></span>
+            <div className="today-quick-copy">
+              <h2 className="section-title" id="today-habit-title">Ближайшая привычка</h2>
+              <p>{habit?.title ?? (reflection ? 'День закрыт' : 'На сегодня нет ожидающих повторений')}</p>
+              {habit && <p className="secondary text-xs">{runningHabit ? 'Сессия открыта' : recovery ? `Минимум · ${formatDurationRu(Math.min(2, habit.plan.expectedMinutes))}` : formatDurationRu(habit.plan.expectedMinutes)}</p>}
+            </div>
+            <button type="button" className="action today-quick-action" onClick={habit ? startHabit : () => navigate('habits')}>
+              {habit ? <Play size={14} aria-hidden="true" /> : <ArrowRight size={14} aria-hidden="true" />}
+              {runningHabit ? 'К таймеру' : habit ? 'Начать' : 'К привычкам'}
+            </button>
+          </section>
+          <section className="apex-card today-quick-card" aria-labelledby="shutdown-title">
+            <span className="today-tile brand-tile">{reflection ? <Check size={19} className="success-text" aria-hidden="true" /> : <MoonStar size={19} aria-hidden="true" />}</span>
+            <div className="today-quick-copy">
+              <h2 className="section-title" id="shutdown-title">{reflection ? 'Итог дня' : 'Закрытие дня'}</h2>
+              <p>{reflection ? reflection.win || 'Итог сохранён' : 'Подведите итог и разберите оставшиеся дела.'}</p>
+            </div>
+            <button type="button" className="action today-quick-action" onClick={() => setDialog('closing')}>
+              {reflection ? <><Pencil size={14} aria-hidden="true" /> Изменить итог</> : <>Закрыть день <ArrowRight size={14} aria-hidden="true" /></>}
+            </button>
+          </section>
+        </div>
+      </div>
+
+      <PinnedActivityCard today={today} />
+      <details ref={progress} className="disclosure apex-card today-disclosure">
+        <summary><span><BarChart3 size={17} aria-hidden="true" /> Прогресс и баланс</span><ChevronDown size={17} aria-hidden="true" /></summary>
+        <div className="today-disclosure-body grid gap-4">
+          <ProfileLevelCard today={today} />
+          <DayAllocationBar today={today} />
+          <BivrestTracker today={today} />
+        </div>
+      </details>
+
+      <details className="disclosure apex-card today-disclosure">
+        <summary><span><NotebookPen size={17} aria-hidden="true" /> Привычки сегодня и история</span><ChevronDown size={17} aria-hidden="true" /></summary>
+        <div className="today-disclosure-body today-grid grid items-start gap-4"><HabitTodayList today={today} /><ConsistencyPanel today={today} /></div>
+      </details>
+
+      <nav className="today-shortcuts" aria-label="Ваши маршруты">
+        {shortcuts.map(({ screen, title }) => <button key={screen} type="button" className="action action-quiet" onClick={() => navigate(screen)}>{title} <ArrowRight size={14} aria-hidden="true" /></button>)}
+      </nav>
+      {dialog === 'priority' && <CreateTaskModal defaultDate={today} defaultPriority heading="Приоритет дня" onClose={() => setDialog(undefined)} />}
+      {dialog === 'closing' && <ShutdownDialog key={today} date={today} onClose={() => setDialog(undefined)} />}
     </div>
   );
 }

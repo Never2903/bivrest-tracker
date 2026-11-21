@@ -1,10 +1,10 @@
 import { createEmptySkills, createEnglishSkill, DEFAULT_SPHERES, ENGLISH_SPHERE } from '../data/seedData.ts';
-import { CROWN_BRANCH_LIMIT, CROWN_WORLDS, findCrownTemplate, type CrownLayout } from '../data/crownTree.ts';
+import { CROWN_BRANCH_LIMIT, CROWN_WORLD_TEMPLATES, findCrownTemplate, getActiveCrownWorldTemplates, type CrownLayout } from '../data/crownTree.ts';
 import type { DailyCheckIn, DailyReflection, Habit, HabitPlan, HabitWindow, LifeSphere, Skill, TaskBlock, Theme, UserProfile, WeeklyReviewData } from '../types/apex.ts';
 import { ALL_DAYS, enforcePriorityCap, getTaskPlacement, habitPlanError, isDay, isEffort, MAX_ACTIVE_HABITS } from '../utils/behavior.ts';
 
 export const STORAGE_KEY = 'apex-os-storage-v1';
-export const DATA_VERSION = 4;
+export const DATA_VERSION = 7;
 
 export interface WorkspaceData {
   spheres: LifeSphere[];
@@ -17,6 +17,7 @@ export interface WorkspaceData {
   profile: UserProfile;
   weeklyReviews: Record<string, WeeklyReviewData>;
   reflections: Record<string, DailyReflection>;
+  pinnedActivityId: LifeSphere['id'] | null;
   theme: Theme;
   isDemo: boolean;
 }
@@ -29,6 +30,7 @@ export function createEmptyWorkspace(theme: Theme = 'dark'): WorkspaceData {
     skills: createEmptySkills(),
     crownLayout: {},
     detachedSkillXp: {},
+    pinnedActivityId: ENGLISH_SPHERE.id,
     tasks: [], habits: [], checkIns: [], profile: emptyProfile(), weeklyReviews: {}, reflections: {}, theme, isDemo: false,
   };
 }
@@ -42,33 +44,41 @@ const textValue = (value: unknown) => isText(value) ? value.trim() : '';
 
 export const isActivityXpSource = (sourceId: string) => sourceId.startsWith('task:') || sourceId.startsWith('habit:');
 
-function normalizeCrownLayout(raw: unknown): CrownLayout {
+function normalizeCrownLayout(raw: unknown, skills: Skill[]): CrownLayout {
   if (!isRecord(raw)) return {};
   const result: CrownLayout = {};
-  const branchIds = new Set(CROWN_WORLDS.flatMap((world) => world.branches.map((branch) => branch.id)));
-  for (const world of CROWN_WORLDS) {
-    const saved = raw[world.id];
-    if (!isRecord(saved)) continue;
+  const linkedBranches = new Set(skills.map((skill) => skill.crownBranchId));
+  const branchIds = new Set(CROWN_WORLD_TEMPLATES.flatMap((world) => world.branches.map((branch) => branch.id)));
+  for (const [id, saved] of Object.entries(raw)) {
+    const world = CROWN_WORLD_TEMPLATES.find((item) => item.id === id);
+    if (!world || !isRecord(saved)) continue;
+    const hiddenIds = new Set(Array.isArray(saved.hiddenNodes) ? saved.hiddenNodes : []);
+    const hiddenNodes = world.branches.flatMap((branch) => branch.leaves.map((leaf) => leaf.id)).filter((id) => hiddenIds.has(id));
+    const hidden = hiddenNodes.length ? { hiddenNodes } : {};
+    if (saved.removed === true) {
+      result[world.id] = { removed: true, ...hidden };
+      continue;
+    }
     const builtIns = new Map(world.branches.map((branch) => [branch.id, branch.title]));
     const seen = new Set<string>();
     const branches: { id: string; title: string }[] = [];
     if (Array.isArray(saved.branches)) for (const item of saved.branches) {
       if (!isRecord(item) || !isText(item.id) || seen.has(item.id)) continue;
       const title = textValue(item.title).slice(0, 40);
-      if (!title || (!builtIns.has(item.id) && (branchIds.has(item.id) || !/^branch-[a-z0-9-]{1,64}$/.test(item.id)))) continue;
+      const legacyStarter = !world.initialBranch && item.id === `${world.id}-start`;
+      if (legacyStarter && title === 'Первая ветвь' && !linkedBranches.has(item.id)) continue;
+      if (!title || (!builtIns.has(item.id) && (branchIds.has(item.id) || (!legacyStarter && !/^branch-[a-z0-9-]{1,64}$/.test(item.id))))) continue;
       if (!builtIns.has(item.id) && branches.filter((branch) => !builtIns.has(branch.id)).length >= CROWN_BRANCH_LIMIT - builtIns.size) continue;
       seen.add(item.id);
       branchIds.add(item.id);
       branches.push({ id: item.id, title });
     }
     for (const [id, title] of builtIns) if (!seen.has(id)) branches.push({ id, title });
-    const hiddenIds = new Set(Array.isArray(saved.hiddenNodes) ? saved.hiddenNodes : []);
-    const hiddenNodes = world.branches.flatMap((branch) => branch.leaves.map((leaf) => leaf.id)).filter((id) => hiddenIds.has(id));
     result[world.id] = {
       title: textValue(saved.title).slice(0, 36) || world.title,
       subtitle: textValue(saved.subtitle).slice(0, 90) || world.subtitle,
       branches,
-      ...(hiddenNodes.length ? { hiddenNodes } : {}),
+      ...hidden,
     };
   }
   return result;
@@ -121,10 +131,13 @@ export function normalizeWorkspace(raw: unknown, version: number): WorkspaceData
     if (!spheres.some((sphere) => sphere.id === ENGLISH_SPHERE.id)) spheres = [...spheres, ENGLISH_SPHERE];
     if (!skills.some((skill) => skill.id === 'skill-english' || skill.sphereId === ENGLISH_SPHERE.id)) skills = [...skills, createEnglishSkill()];
   }
-  const crownLayout = normalizeCrownLayout(raw.crownLayout);
+  const crownLayout = normalizeCrownLayout(raw.crownLayout, skills);
   const detachedSkillXp = Object.fromEntries(Object.entries(isRecord(raw.detachedSkillXp) ? raw.detachedSkillXp : {})
     .flatMap(([sourceId, xp]) => isActivityXpSource(sourceId) && isAmount(xp) ? [[sourceId, xp] as const] : []));
-  const branchIds = new Set(CROWN_WORLDS.flatMap((world) => (crownLayout[world.id]?.branches ?? world.branches).map((branch) => branch.id)));
+  const branchIds = new Set(getActiveCrownWorldTemplates(crownLayout).flatMap((world) => {
+    const saved = crownLayout[world.id];
+    return (saved && !saved.removed ? saved.branches : world.branches).map((branch) => branch.id);
+  }));
   const usedNodes = new Set<string>();
   skills = skills.map((skill) => {
     const nodeId = findCrownTemplate(skill.crownNodeId)?.leaf.id;
@@ -163,8 +176,10 @@ export function normalizeWorkspace(raw: unknown, version: number): WorkspaceData
     };
   });
 
+  const pinnedActivityId = raw.pinnedActivityId === undefined ? ENGLISH_SPHERE.id : raw.pinnedActivityId;
   return {
     spheres, skills, crownLayout, detachedSkillXp, profile, weeklyReviews, reflections,
+    pinnedActivityId: spheres.find((sphere) => sphere.id === pinnedActivityId)?.id ?? null,
     theme: raw.theme === 'light' || raw.theme === 'glass' || raw.theme === 'system' ? raw.theme : 'dark',
     isDemo: typeof raw.isDemo === 'boolean' ? raw.isDemo : version < 3 && profile.name === 'Артем Ковалев' && habits.some((habit) => habit.id === 'habit-wakeup'),
     habits: normalizedHabits,
@@ -182,6 +197,6 @@ export function normalizeWorkspace(raw: unknown, version: number): WorkspaceData
 }
 
 export function selectWorkspace(state: WorkspaceData): WorkspaceData {
-  const { spheres, skills, crownLayout, detachedSkillXp, tasks, habits, checkIns, profile, weeklyReviews, reflections, theme, isDemo } = state;
-  return { spheres, skills, crownLayout, detachedSkillXp, tasks, habits, checkIns, profile, weeklyReviews, reflections, theme, isDemo };
+  const { spheres, skills, crownLayout, detachedSkillXp, tasks, habits, checkIns, profile, weeklyReviews, reflections, pinnedActivityId, theme, isDemo } = state;
+  return { spheres, skills, crownLayout, detachedSkillXp, tasks, habits, checkIns, profile, weeklyReviews, reflections, pinnedActivityId, theme, isDemo };
 }
