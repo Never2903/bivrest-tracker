@@ -147,11 +147,12 @@
 .crown-viewport[data-draggable='true'] .crown-map-content { will-change: transform; backface-visibility: hidden; }
 .crown-viewport[data-zoomed='false'] { touch-action: pan-y; }
 .crown-viewport[data-dragging='true'] { cursor: grabbing; }
-.crown-viewport[data-dragging='true'] * { cursor: grabbing; }
-.crown-viewport[data-dragging='true'] .crown-map-content * { animation-play-state: paused !important; }
+@media (hover: hover) and (pointer: fine) {
+  .crown-viewport[data-dragging='true'] * { cursor: grabbing; }
+}
 .crown-viewport:focus-visible { outline: 1px solid var(--star-light); outline-offset: -2px; }
-.crown-map-content { position: absolute; top: 0; left: 0; width: 100%; height: 100%; transform-origin: top left; transition: transform 320ms var(--crown-curve); }
-.crown-viewport[data-dragging='true'] .crown-map-content { transition: none; }
+.crown-map-content { position: absolute; top: 0; left: 0; width: 100%; height: 100%; transform-origin: top left; }
+.crown-viewport[data-animate='true'] .crown-map-content { transition: transform 320ms var(--crown-curve); }
 .crown-map-tools { position: absolute; z-index: 4; display: flex; align-items: center; gap: clamp(6px, 1vw, 14px); padding: 7px 10px; border: 1px solid #f1c78db8; border-radius: 999px; background: #06131cbb; box-shadow: inset 0 0 22px #ecc6760b; backdrop-filter: blur(7px); }
 .crown-map-overview .crown-map-tools { right: clamp(17px, 1.8vw, 30px); bottom: clamp(19px, 2.8vw, 45px); }
 .crown-map-world .crown-map-tools { left: clamp(17px, 2.48vw, 40px); bottom: clamp(26px, 4.9vw, 79px); padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; }
@@ -527,7 +528,9 @@ button.crown-satellite:hover .crown-star { scale: 1.4; filter: var(--art-tint) b
   .crown { background-attachment: scroll; background-size: auto max(100dvh, 780px); }
   .crown-back { min-height: 44px; }
   .crown-map-tools { padding: 5px 8px; }
-  .crown-map-world .crown-map-tools { bottom: 10px; }
+  .crown-map-world .crown-map-tools { left: 12px; bottom: 8px; gap: 6px; }
+  .crown-map-world .crown-zoom-buttons { flex-direction: row; gap: 5px; }
+  .crown-map-world .crown-minimap { width: 76px; padding: 5px 8px; }
   .crown-map-overview .crown-map-tools { bottom: 13px; }
   .crown-map-tools button:not(.crown-fit) { width: 40px; height: 40px; }
   .crown-fit { min-height: 36px; }
@@ -582,6 +585,6 @@ button.crown-satellite:hover .crown-star { scale: 1.4; filter: var(--art-tint) b
 }
 @media (prefers-reduced-motion: reduce) {
   .crown-reveal, .crown-fiber .crown-trace, .crown-star, .crown-insight, .crown-xp-burst, .crown-node .crown-sigil-facets { animation: none !important; }
-  .crown-map-content, .crown-branch-pages button { transition: none; }
+  .crown-map-content, .crown-viewport[data-animate='true'] .crown-map-content, .crown-branch-pages button { transition: none; }
   .crown-fiber-flow, .crown-fiber-tip, .crown-practice-light, .crown-node-world[data-optional='true'] .crown-medallion::after { display: none; }
 }

@@ -343,7 +343,7 @@ const WORLD_ANCHORS: Record<BaseWorldId, WorldAnchor> = {
   alfheim: { root: point(256, 503), branches: [point(630, 253), point(686, 496), point(573, 681)] },
 };
 
-const MOBILE_WORLD: WorldAnchor = { root: point(71, 265), branches: [point(158, 124), point(165, 267), point(152, 425)] };
+const MOBILE_WORLD: WorldAnchor = { root: point(71, 224), branches: [point(158, 96), point(165, 226), point(162, 358)] };
 const NEW_WORLD: WorldAnchor = { root: point(262, 507), branches: [point(590, 258), point(668, 490), point(570, 680)] };
 
 export function getWorldAnchor(world: WorldId, narrow: boolean) {
@@ -368,7 +368,7 @@ export function worldBranchStroke(anchor: WorldAnchor, index: number, narrow: bo
 
 export function getLeafAnchors(world: WorldId, branch: Point, length: number, narrow: boolean) {
   const step = narrow ? 44 : world === 'midgard' ? 92 : 66;
-  const center = narrow ? Math.max(88, Math.min(413, branch.y)) : Math.max(216, Math.min(712, branch.y + (world === 'midgard' ? 8 : -22)));
+  const center = narrow ? Math.max(96, Math.min(390, branch.y)) : Math.max(216, Math.min(712, branch.y + (world === 'midgard' ? 8 : -22)));
   const x = narrow ? 256 : world === 'midgard' ? 836 : 810;
   return Array.from({ length }, (_, index) => point(x + (index === 0 && !narrow ? 8 : 0), center - (length - 1) * step / 2 + step * index));
 }

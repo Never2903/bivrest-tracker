@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import type { CrownWorld } from '../../data/crownTree';
 import { branchSwipeStep, type FiberShape, type Point, type Space } from './crownGeometry';
@@ -127,9 +127,6 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
   const [size, setSize] = useState(emptySize);
   const [camera, setCamera] = useState({ zoom: initialZoom, x: 0, y: 0 });
   const cameraRef = useRef(camera);
-  const rafRef = useRef<number | null>(null);
-  const pendingCameraRef = useRef<{ zoom: number; x: number; y: number } | null>(null);
-  const [dragging, setDragging] = useState(false);
   const drag = useRef<{ id: number; x: number; y: number; origin: { zoom: number; x: number; y: number }; swipe: boolean } | null>(null);
   const pointers = useRef<Map<number, Point>>(new Map());
   const pinch = useRef<{ dist: number; mid: Point; rect: { left: number; top: number }; origin: { zoom: number; x: number; y: number } } | null>(null);
@@ -140,9 +137,19 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
   const isZoomed = camera.zoom > 1.01;
   const canDrag = overview || isZoomed;
 
-  useEffect(() => () => {
-    if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
-  }, []);
+  function setDraggingAttr(active: boolean) {
+    const element = viewport.current;
+    if (!element) return;
+    if (active) element.setAttribute('data-dragging', 'true');
+    else element.removeAttribute('data-dragging');
+  }
+
+  function setAnimateAttr(active: boolean) {
+    const element = viewport.current;
+    if (!element) return;
+    if (active) element.setAttribute('data-animate', 'true');
+    else element.removeAttribute('data-animate');
+  }
 
   function applyTransform(next: { zoom: number; x: number; y: number }) {
     cameraRef.current = next;
@@ -151,36 +158,15 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
     }
   }
 
-  function commitCamera(next: { zoom: number; x: number; y: number }) {
+  function commitCamera(next: { zoom: number; x: number; y: number }, animate = false) {
+    const previous = cameraRef.current;
+    if (previous.x === next.x && previous.y === next.y && previous.zoom === next.zoom) return;
+    setAnimateAttr(animate);
     cameraRef.current = next;
     setCamera(next);
   }
 
-  function commitPendingTransform() {
-    if (rafRef.current !== null) {
-      window.cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    if (pendingCameraRef.current) {
-      applyTransform(pendingCameraRef.current);
-      pendingCameraRef.current = null;
-    }
-  }
-
-  function scheduleCamera(next: { zoom: number; x: number; y: number }) {
-    pendingCameraRef.current = next;
-    if (rafRef.current !== null) return;
-    rafRef.current = window.requestAnimationFrame(() => {
-      rafRef.current = null;
-      const pending = pendingCameraRef.current;
-      if (!pending) return;
-      pendingCameraRef.current = null;
-      applyTransform(pending);
-    });
-  }
-
   function flushCamera() {
-    commitPendingTransform();
     const committed = cameraRef.current;
     setCamera((previous) => (
       previous.x === committed.x && previous.y === committed.y && previous.zoom === committed.zoom
@@ -203,15 +189,13 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
   }, []);
 
   useLayoutEffect(() => {
-    if (rafRef.current !== null) {
-      window.cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
+    if (viewport.current) {
+      viewport.current.removeAttribute('data-animate');
+      viewport.current.removeAttribute('data-dragging');
     }
-    pendingCameraRef.current = null;
     const next = { zoom: initialZoom, x: (size.width - width * initialZoom) / 2, y: (size.height - height * initialZoom) / 2 };
     cameraRef.current = next;
     setCamera(next);
-    setDragging(false);
     drag.current = null;
     pointers.current.clear();
     pinch.current = null;
@@ -226,7 +210,6 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
   }
 
   function adjust(amount: number) {
-    commitPendingTransform();
     const previous = cameraRef.current;
     const zoom = Math.max(minimumZoom, Math.min(maximumZoom, Number((previous.zoom + amount).toFixed(2))));
     const factor = zoom / previous.zoom;
@@ -235,26 +218,25 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
     commitCamera(constrain({
       x: middleX - (middleX - previous.x) * factor,
       y: middleY - (middleY - previous.y) * factor,
-    }, zoom));
+    }, zoom), true);
   }
 
   function reset() {
-    commitPendingTransform();
-    commitCamera({ zoom: 1, x: (size.width - width) / 2, y: (size.height - height) / 2 });
+    commitCamera({ zoom: 1, x: (size.width - width) / 2, y: (size.height - height) / 2 }, true);
   }
 
   function startDrag(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerType === 'touch') {
       pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (pointers.current.size === 2) {
-        commitPendingTransform();
         const [a, b] = Array.from(pointers.current.values());
         const rect = event.currentTarget.getBoundingClientRect();
         const dist = Math.hypot(b.x - a.x, b.y - a.y);
         if (dist > 0) {
+          setAnimateAttr(false);
           drag.current = null;
           suppressClick.current = true;
-          setDragging(true);
+          setDraggingAttr(true);
           pinch.current = {
             dist,
             mid: { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top },
@@ -270,7 +252,7 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
     const touchPanAllowed = event.pointerType !== 'touch' || isZoomed;
     const swipe = !isZoomed && event.pointerType === 'touch' && Boolean(onBranchStep);
     if ((!canDrag || !touchPanAllowed) && !swipe) return;
-    commitPendingTransform();
+    setAnimateAttr(false);
     drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, origin: cameraRef.current, swipe };
   }
 
@@ -284,7 +266,7 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
         const midY = (a.y + b.y) / 2 - pinch.current.rect.top;
         const nextZoom = Math.max(minimumZoom, Math.min(maximumZoom, Number((pinch.current.origin.zoom * (dist / pinch.current.dist)).toFixed(3))));
         const factor = nextZoom / pinch.current.origin.zoom;
-        scheduleCamera(constrain({
+        applyTransform(constrain({
           x: midX - (pinch.current.mid.x - pinch.current.origin.x) * factor,
           y: midY - (pinch.current.mid.y - pinch.current.origin.y) * factor,
         }, nextZoom));
@@ -303,12 +285,12 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
       return;
     }
     if (!suppressClick.current) {
-      if (Math.hypot(dx, dy) < 6) return;
+      if (Math.hypot(dx, dy) < 4) return;
       event.currentTarget.setPointerCapture(event.pointerId);
       suppressClick.current = true;
-      setDragging(true);
+      setDraggingAttr(true);
     }
-    scheduleCamera(constrain({ x: start.origin.x + dx, y: start.origin.y + dy }, start.origin.zoom));
+    applyTransform(constrain({ x: start.origin.x + dx, y: start.origin.y + dy }, start.origin.zoom));
   }
 
   function stop(event: PointerEvent<HTMLDivElement>) {
@@ -316,15 +298,15 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
       pointers.current.delete(event.pointerId);
       if (pointers.current.size < 2 && pinch.current) {
         pinch.current = null;
+        setDraggingAttr(false);
         flushCamera();
-        setDragging(false);
       }
     }
     const start = drag.current;
     if (!start || start.id !== event.pointerId) return;
     drag.current = null;
+    setDraggingAttr(false);
     if (!start.swipe) flushCamera();
-    setDragging(false);
     if (!start.swipe || event.type !== 'pointerup') return;
     const step = branchSwipeStep(event.clientX - start.x, event.clientY - start.y, size.width);
     if (!step) return;
@@ -348,9 +330,8 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
     const step = steps[event.key];
     if (!step || !canDrag) return;
     event.preventDefault();
-    commitPendingTransform();
     const previous = cameraRef.current;
-    commitCamera(constrain({ x: previous.x + step.x, y: previous.y + step.y }, previous.zoom));
+    commitCamera(constrain({ x: previous.x + step.x, y: previous.y + step.y }, previous.zoom), true);
   }
 
   function revealFocusedNode(event: FocusEvent<HTMLDivElement>) {
@@ -359,17 +340,16 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
     const bounds = region.getBoundingClientRect();
     const node = event.target.getBoundingClientRect();
     if (node.left >= bounds.left && node.right <= bounds.right && node.top >= bounds.top && node.bottom <= bounds.bottom) return;
-    commitPendingTransform();
     const previous = cameraRef.current;
     commitCamera(constrain({
       x: previous.x + bounds.left + (bounds.width - node.width) / 2 - node.left,
       y: previous.y + bounds.top + (bounds.height - node.height) / 2 - node.top,
-    }, previous.zoom));
+    }, previous.zoom), true);
   }
 
   return (
     <div className={`crown-map crown-map-${mode}`} style={aspectRatio ? { '--crown-map-ratio': aspectRatio } as CSSProperties : undefined}>
-      <div ref={viewport} className="crown-viewport" data-draggable={canDrag} data-zoomed={isZoomed} data-dragging={dragging}
+      <div ref={viewport} className="crown-viewport" data-draggable={canDrag} data-zoomed={isZoomed}
         role="region" aria-label={overview ? 'Карта Иггдрасиля' : 'Карта ветвей'} tabIndex={0}
         onKeyDown={panWithKeyboard} onFocusCapture={revealFocusedNode}
         onPointerDown={startDrag} onPointerMove={move} onPointerUp={stop} onPointerCancel={stop}
@@ -382,7 +362,9 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
           event.stopPropagation();
           suppressClick.current = false;
         }}>
-        <div ref={contentRef} className="crown-map-content" style={width ? { width, height, transform: `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.zoom})` } : undefined}>
+        <div ref={contentRef} className="crown-map-content"
+          onTransitionEnd={(event) => { if (event.target === event.currentTarget) setAnimateAttr(false); }}
+          style={width ? { width, height, transform: `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.zoom})` } : undefined}>
           {children}
         </div>
       </div>
