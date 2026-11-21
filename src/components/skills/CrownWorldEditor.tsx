@@ -8,10 +8,11 @@ interface CrownWorldEditorProps {
   world: CrownWorld;
   startBranch: boolean;
   onClose: () => void;
+  onSaved: () => void;
   onRemoved: () => void;
 }
 
-export function CrownWorldEditor({ world, startBranch, onClose, onRemoved }: CrownWorldEditorProps) {
+export function CrownWorldEditor({ world, startBranch, onClose, onSaved, onRemoved }: CrownWorldEditorProps) {
   const save = useApexStore((state) => state.saveCrownWorld);
   const remove = useApexStore((state) => state.removeCrownWorld);
   const [title, setTitle] = useState(world.title);
@@ -58,7 +59,7 @@ export function CrownWorldEditor({ world, startBranch, onClose, onRemoved }: Cro
   function submit(event: FormEvent) {
     event.preventDefault();
     const result = save(world.id, { title, subtitle, branches: branches.map(({ id, title }) => ({ id, title })) });
-    if (result.ok) onClose();
+    if (result.ok) onSaved();
     else setError(result.error);
   }
 

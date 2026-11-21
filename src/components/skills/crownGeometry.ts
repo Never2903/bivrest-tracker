@@ -4,6 +4,12 @@ export interface Point { x: number; y: number }
 export interface Space { width: number; height: number }
 export interface FiberShape { from: Point; to: Point; path: string; threads: string[] }
 
+export function branchSwipeStep(dx: number, dy: number, width: number): -1 | 0 | 1 {
+  const distance = Math.abs(dx);
+  if (distance < Math.min(64, Math.max(42, width * .16)) || distance < Math.abs(dy) * 1.35) return 0;
+  return dx < 0 ? 1 : -1;
+}
+
 export const WORLD_SPACE: Space = { width: 1120, height: 960 };
 export const MOBILE_WORLD_SPACE: Space = { width: 400, height: 520 };
 export const LEVEL_SPACE: Space = { width: 990, height: 570 };

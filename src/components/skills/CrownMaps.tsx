@@ -8,6 +8,7 @@ import {
 } from './crownGeometry';
 import { anchorStyle, ConstellationOrbits, crownTone, EnergyFibers, MapViewport, Medallion, Star, type CrownOrbit, type EnergyEdge } from './CrownVisuals';
 import { LevelUpFlare, LevelUpMark, levelUpPulse } from './SkillLevelUp';
+import { CrownWorldSigil } from './CrownWorldSigil';
 
 const rootTone = crownTone('#ffc675', '#fff5dd');
 const overviewOrbits: CrownOrbit[] = [
@@ -16,15 +17,6 @@ const overviewOrbits: CrownOrbit[] = [
   { center: { x: 1198, y: 504 }, radius: { x: 272, y: 212 }, tilt: 9, color: '#ffbd72' },
   { center: { x: 782, y: 480 }, radius: { x: 731, y: 430 }, tilt: -7, color: '#aed1f6' },
 ];
-const expandedWorldColors: Partial<Record<WorldId, [string, string]>> = {
-  vanaheim: ['#78eac1', '#e3fff4'],
-  jotunheim: ['#aebdff', '#edf2ff'],
-  svartalfheim: ['#ff9b67', '#fff0d9'],
-  muspelheim: ['#ff8749', '#ffedce'],
-  helheim: ['#b490ff', '#f4eaff'],
-  niflheim: ['#6bdcf6', '#e4fbff'],
-};
-
 interface OverviewProps {
   compact: boolean;
   worlds: CrownWorld[];
@@ -50,8 +42,7 @@ export function CrownOverview({ compact, worlds, levelUp, onWorld, onLibrary, on
     const previews = groups.flat();
     const placement = getOverviewWorld(world.id, layout, compact, groups.map((group) => group.length));
     const stagger = addedIndex === -1 ? CROWN_WORLDS.findIndex(({ id }) => id === world.id) : CROWN_WORLDS.length + addedIndex;
-    const [color, light] = expandedWorldColors[world.id] ?? [world.color, world.light];
-    return { world, ...placement, previews, skillCount, added: addedIndex !== -1, stagger, color, light };
+    return { world, ...placement, previews, skillCount, added: addedIndex !== -1, stagger, color: world.color, light: world.light };
   });
   const levelWorldIndex = worlds.findIndex((world) => world.id === leveled?.world.id);
   const levelWorld = overviewWorlds[levelWorldIndex];
@@ -114,7 +105,7 @@ export function CrownOverview({ compact, worlds, levelUp, onWorld, onLibrary, on
               <button type="button" className="crown-node crown-node-world crown-reveal" data-world={world.id} data-optional={added}
                 style={anchorStyle(center, space, worldSize, 570 + stagger * 85)} onClick={() => onWorld(world.id)}
                 aria-label={`${world.title} — ${world.subtitle}, ${skillCountLabel(skillCount)}`} title={world.title}>
-                <Medallion />
+                <Medallion sigil={world.sigil} />
                 {levelUp && worldIndex === levelWorldIndex && <LevelUpFlare key={levelUp.id} delay={worldArrival - 35} />}
                 <span className="crown-node-caption"><strong><span>{world.title}</span>{!expanded && <ArrowUpRight size="0.68em" aria-hidden="true" />}</strong><small>{skillCountLabel(skillCount)}</small></span>
               </button>
@@ -136,7 +127,9 @@ export function CrownOverview({ compact, worlds, levelUp, onWorld, onLibrary, on
         })}
       </MapViewport>
       {worlds.length > 0 && <nav className="crown-compact-worlds" aria-label="Миры Иггдрасиля">
-        {worlds.map((world) => <button key={world.id} data-world={world.id} type="button" onClick={() => onWorld(world.id)} style={crownTone(world.color, world.light)}><Star /><span>{world.title}</span><ArrowUpRight size={14} aria-hidden="true" /></button>)}
+        {worlds.map((world) => <button key={world.id} data-world={world.id} type="button" onClick={() => onWorld(world.id)} style={crownTone(world.color, world.light)}>
+          <CrownWorldSigil sigil={world.sigil} /><span>{world.title}</span><ArrowUpRight size={14} aria-hidden="true" />
+        </button>)}
       </nav>}
     </section>
   );
@@ -151,6 +144,8 @@ interface WorldMapProps {
   expanded?: CrownBranch;
   selected?: CrownLeaf;
   entrance: boolean;
+  branchPage: number;
+  onBranchStep?: (step: -1 | 1) => void;
   skills: Skill[];
   levelUp?: SkillLevelUp;
   onBranch: (branch: CrownBranch) => void;
@@ -158,7 +153,7 @@ interface WorldMapProps {
   onRoot: () => void;
 }
 
-export function CrownWorldMap({ narrow, world, worlds, branches, visibleLeaves, expanded, selected, entrance, skills, levelUp, onBranch, onLeaf, onRoot }: WorldMapProps) {
+export function CrownWorldMap({ narrow, world, worlds, branches, visibleLeaves, expanded, selected, entrance, branchPage, onBranchStep, skills, levelUp, onBranch, onLeaf, onRoot }: WorldMapProps) {
   const space = narrow ? MOBILE_WORLD_SPACE : WORLD_SPACE;
   const anchor = getWorldAnchor(world.id, narrow);
   const branchIndex = branches.findIndex((branch) => branch.id === expanded?.id);
@@ -186,7 +181,7 @@ export function CrownWorldMap({ narrow, world, worlds, branches, visibleLeaves, 
   ];
 
   return (
-    <MapViewport mode="world"
+    <MapViewport mode="world" resetKey={branchPage} onBranchStep={onBranchStep}
       milestone={levelUp && <LevelUpMark key={levelUp.id} event={levelUp} name={levelUp.name} className="crown-map-level-mark" delay={465} />}>
       {!narrow && <ConstellationOrbits space={space} orbits={[
         { center: anchor.root, radius: { x: 232, y: 246 }, tilt: 19, color: world.color },
@@ -196,7 +191,7 @@ export function CrownWorldMap({ narrow, world, worlds, branches, visibleLeaves, 
       <EnergyFibers space={space} edges={edges} />
       <button type="button" className="crown-node crown-world-root crown-reveal" aria-label={`${world.title}: выбрать ветвь по умолчанию`}
         style={anchorStyle(anchor.root, space, narrow ? 123 : 284, 40)} onClick={onRoot}>
-        <Medallion ornament={world.ornament} />
+        <Medallion ornament={world.ornament} sigil={world.sigil} />
         {levelUp && <LevelUpFlare key={levelUp.id} delay={130} />}
         <span className="crown-node-caption"><strong>{world.title}</strong></span>
       </button>

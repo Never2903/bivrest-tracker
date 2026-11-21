@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Minus, Plus } from 'lucide-react';
-import type { FiberShape, Point, Space } from './crownGeometry';
+import type { CrownWorld } from '../../data/crownTree';
+import { branchSwipeStep, type FiberShape, type Point, type Space } from './crownGeometry';
+import { CrownWorldSigil } from './CrownWorldSigil';
 
 export const art = {
   root: `${import.meta.env.BASE_URL}crown/root.webp`,
@@ -28,17 +30,18 @@ export function Star({ className = '' }: { className?: string }) {
   return <img className={`crown-star ${className}`} src={art.star} alt="" draggable={false} />;
 }
 
-export function Medallion({ root = false, ornament, star = true, warm = false }: {
+export function Medallion({ root = false, ornament, sigil, star = true, warm = false }: {
   root?: boolean;
-  ornament?: 'leaves' | 'lotus' | 'mountain';
+  ornament?: CrownWorld['ornament'];
+  sigil?: CrownWorld['sigil'];
   star?: boolean;
   warm?: boolean;
 }) {
   return (
     <span className={`crown-medallion ${root ? 'crown-medallion-root' : ''}`} data-warm={warm} aria-hidden="true">
       <img className="crown-medallion-engraving" src={root ? art.root : art.ring} alt="" draggable={false} />
-      {!root && star && <Star className="crown-medallion-star" />}
       {ornament && <img className={`crown-ornament crown-ornament-${ornament}`} src={art[ornament]} alt="" draggable={false} />}
+      {!root && (sigil ? <CrownWorldSigil sigil={sigil} /> : star && <Star className="crown-medallion-star" />)}
     </span>
   );
 }
@@ -115,6 +118,7 @@ interface MapViewportProps {
   children: ReactNode;
   milestone?: ReactNode;
   resetKey?: number;
+  onBranchStep?: (step: -1 | 1) => void;
 }
 
 function boundOffset(offset: number, viewport: number, content: number, padding: number) {
@@ -124,7 +128,7 @@ function boundOffset(offset: number, viewport: number, content: number, padding:
   return Math.min(end + padding, Math.max(start - padding, offset));
 }
 
-export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 1, milestone, resetKey }: MapViewportProps) {
+export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 1, milestone, resetKey, onBranchStep }: MapViewportProps) {
   const overview = mode === 'overview';
   const minimumZoom = overview ? 1 : .8;
   const maximumZoom = overview ? 2.8 : 1.45;
@@ -132,7 +136,7 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
   const [size, setSize] = useState(emptySize);
   const [camera, setCamera] = useState({ zoom: initialZoom, x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
-  const drag = useRef<{ id: number; x: number; y: number; origin: Point } | null>(null);
+  const drag = useRef<{ id: number; x: number; y: number; origin: Point; swipe: boolean } | null>(null);
   const suppressClick = useRef(false);
   const scale = scene ? Math.min(size.width / scene.width, size.height / scene.height) : 1;
   const width = scene ? scene.width * scale : size.width;
@@ -157,7 +161,6 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
     setCamera({ zoom: initialZoom, x: (size.width - width * initialZoom) / 2, y: (size.height - height * initialZoom) / 2 });
     setDragging(false);
     drag.current = null;
-    suppressClick.current = false;
   }, [height, initialZoom, resetKey, size.height, size.width, width]);
 
   function constrain(position: Point, zoom: number) {
@@ -188,8 +191,9 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
   function startDrag(event: PointerEvent<HTMLDivElement>) {
     if (!event.isPrimary || event.button !== 0) return;
     suppressClick.current = false;
-    if (!canDrag) return;
-    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, origin: camera };
+    const swipe = !canDrag && event.pointerType === 'touch' && Boolean(onBranchStep);
+    if (!canDrag && !swipe) return;
+    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, origin: camera, swipe };
   }
 
   function move(event: PointerEvent<HTMLDivElement>) {
@@ -197,6 +201,13 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
     if (!start || start.id !== event.pointerId) return;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
+    if (start.swipe) {
+      if (Math.abs(dx) >= 12 && Math.abs(dx) > Math.abs(dy) && !suppressClick.current) {
+        suppressClick.current = true;
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }
+      return;
+    }
     if (!suppressClick.current) {
       if (Math.hypot(dx, dy) < 6) return;
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -207,13 +218,24 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
   }
 
   function stop(event: PointerEvent<HTMLDivElement>) {
-    if (drag.current?.id !== event.pointerId) return;
+    const start = drag.current;
+    if (!start || start.id !== event.pointerId) return;
     drag.current = null;
     setDragging(false);
+    if (!start.swipe || event.type !== 'pointerup') return;
+    const step = branchSwipeStep(event.clientX - start.x, event.clientY - start.y, size.width);
+    if (!step) return;
+    suppressClick.current = true;
+    onBranchStep?.(step);
   }
 
   function panWithKeyboard(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.target !== event.currentTarget) return;
+    if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (onBranchStep && !canDrag && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      event.preventDefault();
+      onBranchStep(event.key === 'ArrowLeft' ? -1 : 1);
+      return;
+    }
     const steps: Record<string, Point> = {
       ArrowLeft: { x: 58, y: 0 },
       ArrowRight: { x: -58, y: 0 },
@@ -244,7 +266,9 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
         role="region" aria-label={overview ? 'Карта Иггдрасиля' : 'Карта ветвей'} tabIndex={0}
         onKeyDown={panWithKeyboard} onFocusCapture={revealFocusedNode}
         onPointerDown={startDrag} onPointerMove={move} onPointerUp={stop} onPointerCancel={stop}
-        onPointerLeave={stop} onLostPointerCapture={stop}
+        onPointerLeave={stop} onLostPointerCapture={(event) => {
+          if (event.target === event.currentTarget) stop(event);
+        }}
         onClickCapture={(event) => {
           if (!suppressClick.current || event.detail === 0) return;
           event.preventDefault();

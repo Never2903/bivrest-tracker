@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowLeft, ChevronLeft, ChevronRight, Grid2X2, Leaf, Pencil, Plus, Sparkles } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Grid2X2, Pencil, Plus, Sparkles } from 'lucide-react';
 import {
   buildCrownWorlds, countCrownLeaves, CROWN_BRANCHES_PER_PAGE, CROWN_SKILLS_PER_PAGE, CROWN_WORLD_TEMPLATES, CROWN_XP, crownPrerequisite, findCrownNode, findCrownSkill, getCrownSkillSphere, skillCountLabel,
   type CrownBranch, type CrownLeaf, type CrownWorld, type WorldId,
@@ -16,6 +16,7 @@ import { CrownOverview, CrownWorldMap } from './CrownMaps';
 import { CrownInsightCard, CrownSkillDetail } from './CrownDetail';
 import { CrownWorldEditor } from './CrownWorldEditor';
 import { CrownWorldPicker } from './CrownWorldPicker';
+import { CrownWorldSigil } from './CrownWorldSigil';
 import { SkillEditor } from './SkillEditor';
 import { crownTone, Star } from './CrownVisuals';
 import { useSkillLevelUp } from './SkillLevelUp';
@@ -162,9 +163,24 @@ export function CrownTree() {
   }
 
   function pageBranches(page: number) {
+    if (page === currentBranchPage || page < 0 || page >= branchPages) return;
     setBranchPage(page);
+    setBranchOnEntrance(false);
     setBranchId(null);
+    setLeafPage(0);
     setLeafId(null);
+  }
+
+  function afterWorldSave(previous: CrownWorld) {
+    setWorldEditor(null);
+    const current = useApexStore.getState();
+    const updated = buildCrownWorlds(current.skills, current.crownLayout).find((item) => item.id === previous.id);
+    if (!updated) return;
+    const existing = new Set(previous.branches.map(({ id }) => id));
+    const index = updated.branches.findIndex(({ id }) => !existing.has(id));
+    if (index === -1) return;
+    revealWorld(previous.id, updated.branches[index]);
+    setBranchPage(Math.floor(index / CROWN_BRANCHES_PER_PAGE));
   }
 
   function pageLeaves(page: number) {
@@ -266,7 +282,7 @@ export function CrownTree() {
       <main className="crown-main" id="workspace-content" tabIndex={-1}>
         {(view === 'overview' || view === 'world') && <div className="crown-library-shortcut crown-workspace-actions">
           <button type="button" className="action action-small" onClick={revealLibrary} aria-label="Мои навыки"><Grid2X2 size={15} aria-hidden="true" /><span>Мои навыки</span></button>
-          {!branch && (!world || world.branches.length > 0) && <button type="button" className="action action-small action-violet" onClick={() => setEditor({ branchId: world?.branches[0]?.id })} aria-label="Добавить навык"><Plus size={16} aria-hidden="true" /><span>Навык</span></button>}
+          {!branch && (!world || world.branches.length > 0) && <button type="button" className="action action-small action-violet" onClick={() => setEditor({ branchId: shownBranches[0]?.id })} aria-label="Добавить навык"><Plus size={16} aria-hidden="true" /><span>Навык</span></button>}
         </div>}
         {view === 'overview' && <CrownOverview compact={compactOverview} worlds={worlds} levelUp={overviewLevelUp} onWorld={revealWorld} onLibrary={revealLibrary}
           onAddWorld={availableWorlds.length ? () => setWorldPicker(true) : undefined} />}
@@ -284,13 +300,16 @@ export function CrownTree() {
           )}
         </AnimatePresence>
         {view === 'world' && world && (
-          <section className="crown-world-layout" data-world={world.id}>
+          <section className="crown-world-layout" data-world={world.id} data-sigil={world.sigil}>
             <div className="crown-world-scene">
               <header className="crown-world-title">
                 <button type="button" className="crown-back" onClick={revealOverview}><ArrowLeft aria-hidden="true" /> Иггдрасиль</button>
                 <h1 ref={titleRef} tabIndex={-1}>{world.title}</h1>
                 <p className="crown-world-subtitle">{world.subtitle}</p>
-                <p className="crown-world-count">{world.id === 'midgard' ? <Leaf aria-hidden="true" /> : <Star />}{skillCountLabel(countCrownLeaves(world))}</p>
+                <p className="crown-world-count">
+                  <CrownWorldSigil sigil={world.sigil} />
+                  {skillCountLabel(countCrownLeaves(world))}
+                </p>
                 <div className="crown-world-tools">
                   {branch && <button type="button" className="action action-small action-violet" onClick={() => setEditor({ branchId: branch.id })}
                     aria-label={`Добавить навык в ветвь «${branch.title}»`} title={branch.title}><Plus size={16} aria-hidden="true" /> Добавить в ветвь</button>}
@@ -300,11 +319,12 @@ export function CrownTree() {
                   <button type="button" className="crown-world-edit action action-quiet action-small" onClick={() => setWorldEditor('edit')}><Pencil size={14} aria-hidden="true" /> Редактировать мир</button>
                 </div>
               </header>
-              <CrownWorldMap key={`${world.id}-${currentBranchPage}`} narrow={narrow} world={world} worlds={worlds} branches={shownBranches} visibleLeaves={shownLeaves} expanded={branch} selected={leaf} entrance={branchOnEntrance} skills={skills} levelUp={worldLevelUp}
+              {branchPages > 1 && <BranchPages page={currentBranchPage} count={world.branches.length} onChange={pageBranches} />}
+              <CrownWorldMap key={world.id} narrow={narrow} world={world} worlds={worlds} branches={shownBranches} visibleLeaves={shownLeaves} expanded={branch} selected={leaf} entrance={branchOnEntrance} branchPage={currentBranchPage}
+                onBranchStep={branchPages > 1 ? (step) => pageBranches(currentBranchPage + step) : undefined} skills={skills} levelUp={worldLevelUp}
                 onBranch={toggleBranch} onLeaf={selectLeaf} onRoot={() => revealWorld(world.id)} />
-              {(branchPages > 1 || leafPages > 1) && <div className="crown-directory-pages">
-                {branchPages > 1 && <MapPages name="Ветви" page={currentBranchPage} count={branchPages} onChange={pageBranches} />}
-                {leafPages > 1 && <MapPages name="Навыки ветви" page={currentLeafPage} count={leafPages} onChange={pageLeaves} />}
+              {leafPages > 1 && <div className="crown-directory-pages">
+                <MapPages name="Навыки ветви" page={currentLeafPage} count={leafPages} onChange={pageLeaves} />
               </div>}
             </div>
             <div className="crown-world-side">
@@ -342,9 +362,29 @@ export function CrownTree() {
       {editor && <SkillEditor target={editor.target} defaultBranchId={editor.branchId} onClose={() => setEditor(null)} onSaved={afterSave}
         onDeleted={afterDelete}
         onArchived={(archived) => { setEditor(null); revealLibrary(); notify(archived ? 'Навык в архиве. История сохранена.' : 'Навык восстановлен'); }} />}
-      {worldEditor && world && <CrownWorldEditor world={world} startBranch={worldEditor === 'branch'} onClose={() => setWorldEditor(null)} onRemoved={() => afterRemoveWorld(world)} />}
+      {worldEditor && world && <CrownWorldEditor world={world} startBranch={worldEditor === 'branch'} onClose={() => setWorldEditor(null)} onSaved={() => afterWorldSave(world)} onRemoved={() => afterRemoveWorld(world)} />}
       {worldPicker && <CrownWorldPicker worlds={availableWorlds} onAdd={growWorld} onClose={() => closeWorldPicker()} />}
     </section>
+  );
+}
+
+function BranchPages({ page, count, onChange }: { page: number; count: number; onChange: (page: number) => void }) {
+  const first = page * CROWN_BRANCHES_PER_PAGE + 1;
+  const last = Math.min(count, first + CROWN_BRANCHES_PER_PAGE - 1);
+  return (
+    <nav className="crown-branch-pages" aria-label="Перелистывание ветвей">
+      <button type="button" aria-label="Предыдущие ветви" aria-disabled={first === 1} onClick={() => onChange(page - 1)}><BranchArrow /></button>
+      <span className="tabular" aria-live="polite">Ветви <strong>{first === last ? first : `${first}–${last}`} из {count}</strong></span>
+      <button type="button" aria-label="Следующие ветви" aria-disabled={last === count} onClick={() => onChange(page + 1)}><BranchArrow next /></button>
+    </nav>
+  );
+}
+
+function BranchArrow({ next = false }: { next?: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" width="23" height="23" data-next={next} aria-hidden="true">
+      <path d="M19 12H5m0 0 7-6m-7 6 7 6m5-9 3 3-3 3" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+    </svg>
   );
 }
 

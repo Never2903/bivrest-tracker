@@ -44,7 +44,7 @@ export function CrownInsightCard({ world, branch, leaf, skill, prerequisite, lev
   return (
     <aside className="crown-insight crown-frame" aria-label="Выбранный навык">
       <div className="crown-insight-sigil">
-        <Medallion warm={world.id === 'asgard'} star={!prerequisite} />
+        <Medallion warm={world.id === 'asgard'} star={!prerequisite} sigil={leaf ? undefined : world.sigil} />
         {levelUp && <LevelUpFlare key={levelUp.id} delay={670} />}
         {prerequisite && <LockKeyhole className="crown-emblem-lock" aria-hidden="true" />}
       </div>

@@ -28,7 +28,7 @@ export function CrownWorldPicker({ worlds, onAdd, onClose }: CrownWorldPickerPro
           <legend className="sr-only">Доступные миры</legend>
           {worlds.map((world, index) => (
             <label key={world.id} className="crown-world-option" style={crownTone(world.color, world.light)}>
-              <span className="crown-world-option-emblem"><Medallion /></span>
+              <span className="crown-world-option-emblem"><Medallion sigil={world.sigil} /></span>
               <span className="crown-world-option-text"><strong>{world.title}</strong><small>{world.subtitle}</small></span>
               <input type="radio" name="crown-world" value={world.id} checked={world.id === worldId} required data-initial-focus={index === 0 || undefined}
                 onChange={() => { setWorldId(world.id); setAlreadyAdded(false); }} />

@@ -2,6 +2,7 @@ import type { LifeSphere, Skill, SphereId } from '../types/apex.ts';
 
 export type BaseWorldId = 'midgard' | 'asgard' | 'alfheim';
 export type WorldId = BaseWorldId | 'jotunheim' | 'svartalfheim' | 'niflheim' | 'vanaheim' | 'muspelheim' | 'helheim';
+export type WorldSigil = 'bifrost' | 'world-serpent' | 'elf-light' | 'monolith' | 'anvil' | 'frost' | 'twin-shoots' | 'flame' | 'gate';
 
 export interface CrownLeaf {
   id: string;
@@ -26,7 +27,8 @@ export interface CrownWorld {
   sphereId: SphereId;
   color: string;
   light: string;
-  ornament: 'leaves' | 'mountain' | 'lotus';
+  ornament?: 'leaves' | 'mountain' | 'lotus';
+  sigil: WorldSigil;
   initialBranch?: string;
   initialLeaf?: string;
   branches: CrownBranch[];
@@ -49,7 +51,7 @@ export const CROWN_SKILLS_PER_PAGE = 4;
 export const CROWN_WORLDS: CrownWorld[] = [
   {
     id: 'midgard', title: 'Мидгард', subtitle: 'Здоровье и восстановление', sphereId: 'sport',
-    color: '#8be7c7', light: '#e2ffef', ornament: 'leaves', initialBranch: 'movement', initialLeaf: 'crown-walk',
+    color: '#8be7c7', light: '#e2ffef', ornament: 'leaves', sigil: 'world-serpent', initialBranch: 'movement', initialLeaf: 'crown-walk',
     branches: [
       { id: 'sleep', title: 'Сон', leaves: [
         { id: 'crown-evening', title: 'Вечерний ритуал', description: 'Оставить десять спокойных минут перед сном', minutes: 10 },
@@ -71,7 +73,7 @@ export const CROWN_WORLDS: CrownWorld[] = [
   },
   {
     id: 'asgard', title: 'Асгард', subtitle: 'Фокус и обучение', sphereId: 'university',
-    color: '#89b8ff', light: '#eff7ff', ornament: 'mountain', initialBranch: 'focus', initialLeaf: 'crown-deep-work',
+    color: '#89b8ff', light: '#eff7ff', ornament: 'mountain', sigil: 'bifrost', initialBranch: 'focus', initialLeaf: 'crown-deep-work',
     branches: [
       { id: 'focus', title: 'Концентрация', leaves: [
         { id: 'crown-deep-work', title: 'Глубокая работа', description: '25 минут без отвлечений', minutes: 25 },
@@ -95,7 +97,7 @@ export const CROWN_WORLDS: CrownWorld[] = [
   },
   {
     id: 'alfheim', title: 'Альвхейм', subtitle: 'Творчество', sphereId: 'personal',
-    color: '#ffc775', light: '#fff2d9', ornament: 'lotus', initialBranch: 'writing', initialLeaf: 'crown-daily-writing',
+    color: '#ffc775', light: '#fff2d9', ornament: 'lotus', sigil: 'elf-light', initialBranch: 'writing', initialLeaf: 'crown-daily-writing',
     branches: [
       { id: 'writing', title: 'Письмо', leaves: [
         { id: 'crown-draft', title: 'Черновик', description: 'Набросать первый абзац, не редактируя', minutes: 15 },
@@ -118,34 +120,34 @@ export const CROWN_WORLDS: CrownWorld[] = [
   },
 ];
 
-function createOptionalWorld(world: Omit<CrownWorld, 'initialBranch' | 'initialLeaf' | 'branches'>): CrownWorld {
+function createOptionalWorld(world: Omit<CrownWorld, 'initialBranch' | 'initialLeaf' | 'branches' | 'ornament'>): CrownWorld {
   return { ...world, branches: [] };
 }
 
 export const CROWN_OPTIONAL_WORLDS = [
   createOptionalWorld({
     id: 'jotunheim', title: 'Йотунхейм', subtitle: 'Испытания и выносливость', sphereId: 'sport',
-    color: '#a6b8d5', light: '#edf4ff', ornament: 'mountain',
+    color: '#aebbe2', light: '#f0f3ff', sigil: 'monolith',
   }),
   createOptionalWorld({
     id: 'svartalfheim', title: 'Свартальфхейм', subtitle: 'Ремесло и технологии', sphereId: 'university',
-    color: '#d8a088', light: '#ffe9d9', ornament: 'mountain',
+    color: '#d49c76', light: '#ffead5', sigil: 'anvil',
   }),
   createOptionalWorld({
     id: 'niflheim', title: 'Нифльхейм', subtitle: 'Тишина и созерцание', sphereId: 'personal',
-    color: '#9cdef4', light: '#e8fbff', ornament: 'lotus',
+    color: '#73dce9', light: '#e8fdff', sigil: 'frost',
   }),
   createOptionalWorld({
     id: 'vanaheim', title: 'Ванахейм', subtitle: 'Отношения и забота', sphereId: 'personal',
-    color: '#bbdc8d', light: '#f2ffdc', ornament: 'leaves',
+    color: '#afe294', light: '#f0ffda', sigil: 'twin-shoots',
   }),
   createOptionalWorld({
     id: 'muspelheim', title: 'Муспельхейм', subtitle: 'Инициатива и действие', sphereId: 'business',
-    color: '#ff8b72', light: '#fff0e2', ornament: 'mountain',
+    color: '#ff8247', light: '#fff1ce', sigil: 'flame',
   }),
   createOptionalWorld({
     id: 'helheim', title: 'Хельхейм', subtitle: 'Память и размышления', sphereId: 'personal',
-    color: '#c6a9ec', light: '#f7ecff', ornament: 'lotus',
+    color: '#ba9ae9', light: '#f6e8ff', sigil: 'gate',
   }),
 ];
 
