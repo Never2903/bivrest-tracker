@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
-import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, m, useIsPresent, useReducedMotion } from 'framer-motion';
 import { ChevronDown, ChevronLeft, ChevronRight, Clock3, Diamond, Target, X } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
 import { formatFocus } from '../../utils/behavior';
@@ -9,7 +9,7 @@ import {
 } from '../../utils/bivrest';
 import { formatShortRuDate } from '../../utils/date';
 import { numberRu } from '../../utils/progress';
-import { art, Star } from '../skills/CrownVisuals';
+import { art, Star } from '../skills/crownArt';
 import { DynamicIcon } from '../ui/DynamicIcon';
 import { BivrestGoalDialog, BivrestPlanDialog } from './BivrestDialogs';
 import './bivrest.css';
@@ -240,7 +240,7 @@ function BivrestDetail({ panel, panelId, entry, dates, compact, reduced, feedbac
   const present = useIsPresent();
   const hidden = compact ? { opacity: 0, height: 0, y: 8 } : { opacity: 0, x: 16, y: 5 };
   return (
-    <motion.div className="bivrest-panel-motion" ref={(element) => { if (element) element.inert = !present; }}
+    <m.div className="bivrest-panel-motion" ref={(element) => { if (element) element.inert = !present; }}
       initial={reduced ? false : hidden}
       animate={{ opacity: 1, height: 'auto', x: 0, y: 0 }}
       exit={hidden}
@@ -251,7 +251,7 @@ function BivrestDetail({ panel, panelId, entry, dates, compact, reduced, feedbac
         {feedback && <span className="bivrest-panel-confirm" key={feedback.revision} aria-hidden="true" />}
         <BivrestSpherePanel key={entry.sphere.id} entry={entry} dates={dates} onClose={onClose} onPlan={onPlan} onGoal={onGoal} />
       </aside>
-    </motion.div>
+    </m.div>
   );
 }
 

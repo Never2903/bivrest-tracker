@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Pause, Play, Timer } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
 import type { TaskBlock } from '../../types/apex';
-import { art } from '../skills/CrownVisuals';
+import { art } from '../skills/crownArt';
 import { Dialog } from '../ui/Dialog';
 
 export function FocusTimerOverlay() {

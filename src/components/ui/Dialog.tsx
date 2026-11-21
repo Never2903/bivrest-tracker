@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 're
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from '../../utils/cn';
-import { Star } from '../skills/CrownVisuals';
+import { Star } from '../skills/crownArt';
 
 interface DialogProps {
   title: string;

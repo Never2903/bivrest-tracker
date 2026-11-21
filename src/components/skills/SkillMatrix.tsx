@@ -1,5 +1,5 @@
 import { useId, useState, type CSSProperties } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
 import { ArrowRight, ArrowUpRight, CalendarDays, ChevronDown, LockKeyhole, Pencil, Plus, Search, SlidersHorizontal, SquareCheck, Swords, Zap } from 'lucide-react';
 import { crownPrerequisite, findCrownNode, getCrownProgress, skillCountLabel, type CrownWorld } from '../../data/crownTree';
 import { useApexStore, type SkillLevelUp } from '../../store/useApexStore';
@@ -165,12 +165,12 @@ export function SkillMatrix({ worlds, animationsVisible, onCreate, onEdit }: Ski
               return (
                 <li className="library-item" key={skill.id} data-open={isOpen} data-style={style}>
                   <AnimatePresence initial={false}>
-                    {isOpen && <motion.div className="library-card-trim" aria-hidden="true" initial={reducedMotion ? false : { opacity: 0 }}
+                    {isOpen && <m.div className="library-card-trim" aria-hidden="true" initial={reducedMotion ? false : { opacity: 0 }}
                       animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reducedMotion ? 0 : .2 }}>
                       <LibraryFrameStars />
                       <img className="library-card-knot" src={art.weave} alt="" draggable={false} />
                       {style !== 'hammer-front' && <SkillLibraryHammer />}
-                    </motion.div>}
+                    </m.div>}
                   </AnimatePresence>
                   {promotion && <LibraryPromotion key={promotion.id} event={promotion} />}
                   <h4 className="library-skill-heading">
@@ -186,7 +186,7 @@ export function SkillMatrix({ worlds, animationsVisible, onCreate, onEdit }: Ski
                     </button>
                   </h4>
                   <AnimatePresence initial={false}>
-                    {isOpen && trend && <motion.div className="library-disclosure" id={panelId}
+                    {isOpen && trend && <m.div className="library-disclosure" id={panelId}
                       initial={reducedMotion ? false : { height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }}
                       exit={{ height: 0, opacity: 0, pointerEvents: 'none' }} transition={{ duration: reducedMotion ? 0 : .29, ease: panelEase }}>
                       <div className="library-skill-body">
@@ -214,7 +214,7 @@ export function SkillMatrix({ worlds, animationsVisible, onCreate, onEdit }: Ski
                           </button>}
                         </div>
                       </div>
-                    </motion.div>}
+                    </m.div>}
                   </AnimatePresence>
                 </li>
               );

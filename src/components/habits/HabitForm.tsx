@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { m, useReducedMotion } from 'framer-motion';
 import { AlarmClock, ArrowLeft, BookOpen, Check, ChevronDown, Hourglass, Link2, Play, Sparkles, Zap } from 'lucide-react';
 import { buildCrownWorlds, findCrownNode } from '../../data/crownTree';
 import { useApexStore } from '../../store/useApexStore';
@@ -117,7 +117,7 @@ export function HabitForm({ habit, onClose }: { habit?: Habit; onClose: () => vo
           </ol>}
           {!habit && <button type="button" className="gj-text-button" disabled={closing} onClick={changeLayout}>{sheet ? 'По шагам' : 'Все поля'}</button>}
         </div>
-        <motion.div className="gj-form-content" key={sheet ? 'all' : step}
+        <m.div className="gj-form-content" key={sheet ? 'all' : step}
           initial={reduced ? false : { opacity: 0, y: 9 }} animate={{ opacity: 1, y: 0 }}
           transition={{ duration: reduced ? 0 : .26, ease: GJ_EASE }}>
           {(sheet || step === 1) && <div className="gj-form-basics">
@@ -145,7 +145,7 @@ export function HabitForm({ habit, onClose }: { habit?: Habit; onClose: () => vo
                 <button type="button" aria-pressed={cueKind === 'anchor'} onClick={() => setCueKind('anchor')} data-cue-focus>После привычки</button>
                 <button type="button" aria-pressed={cueKind === 'time'} onClick={() => setCueKind('time')}>Время и место</button>
               </div>
-              <motion.div key={cueKind} className="gj-cue-inputs"
+              <m.div key={cueKind} className="gj-cue-inputs"
                 initial={reduced ? false : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduced ? 0 : .18 }}>
                 {cue.kind === 'anchor' ? <label className="gj-field"><span className="sr-only">После какого действия</span>
                   <input value={anchor} onChange={(event) => setAnchor(event.target.value)} placeholder="После утреннего кофе" maxLength={130} required />
@@ -153,7 +153,7 @@ export function HabitForm({ habit, onClose }: { habit?: Habit; onClose: () => vo
                   <label className="gj-field"><span>Время</span><input type="time" value={time} onChange={(event) => setTime(event.target.value)} required /></label>
                   <label className="gj-field"><span>Место</span><input value={place} onChange={(event) => setPlace(event.target.value)} placeholder="На кухне" maxLength={100} required /></label>
                 </div>}
-              </motion.div>
+              </m.div>
             </fieldset>
             <div className="gj-form-pair gj-form-lined">
               <div className="gj-field-tile"><RuneIcon><Hourglass /></RuneIcon><label className="gj-field"><span>Длительность, мин</span>
@@ -200,7 +200,7 @@ export function HabitForm({ habit, onClose }: { habit?: Habit; onClose: () => vo
             {!space && <p className="gj-cap-note">В работе уже {MAX_ACTIVE_HABITS} привычки. Эта сохранится на потом.</p>}
             {!sheet && cueReady && Boolean(action.trim()) && <p className="gj-plan-preview"><BookOpen aria-hidden="true" size={22} /><span>{formatHabitCue(cue)} <span aria-hidden="true">→</span><span className="sr-only"> затем </span> {action.trim()}</span></p>}
           </div>}
-        </motion.div>
+        </m.div>
         {error && <p className="gj-form-error" role="alert">{error}</p>}
         <footer className="gj-form-actions">
           {!sheet && step === 2

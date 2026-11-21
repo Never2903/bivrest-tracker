@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { m, useReducedMotion } from 'framer-motion';
 import { Check, History, Link2, Pencil, Plus, Sparkles, TrendingUp, Zap } from 'lucide-react';
 import { summarizeSkill } from '../../data/assistant';
 import { useApexStore } from '../../store/useApexStore';
@@ -145,15 +145,15 @@ function SkillChart({ skill, today, color }: { skill: Skill; today: string; colo
           aria-label={hasXP ? `Накопленный прирост за период: ${total} XP` : 'За этот период нет начислений XP.'} onPointerLeave={() => setHovered(null)}>
           <defs><linearGradient id={`${id}-fill`} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor={color} stopOpacity=".28" /><stop offset="100%" stopColor={color} stopOpacity="0" /></linearGradient></defs>
           {[0, .25, .5, .75, 1].map((part) => <line key={part} x1={pad} x2={width - pad} y1={toY(part * max)} y2={toY(part * max)} stroke="var(--line)" strokeDasharray="4 3" />)}
-          <motion.polygon initial={false} animate={{ points: `${pad},${toY(0)} ${line} ${width - pad},${toY(0)}`, opacity: hasXP ? 1 : 0 }}
+          <m.polygon initial={false} animate={{ points: `${pad},${toY(0)} ${line} ${width - pad},${toY(0)}`, opacity: hasXP ? 1 : 0 }}
             transition={chartTransition} fill={`url(#${id}-fill)`} />
-          <motion.polyline initial={false} animate={{ points: line, opacity: hasXP ? 1 : 0 }} transition={chartTransition}
+          <m.polyline initial={false} animate={{ points: line, opacity: hasXP ? 1 : 0 }} transition={chartTransition}
             fill="none" stroke={color} strokeWidth={2.6} strokeLinejoin="round" />
           {hasXP && current && hovered !== null && <circle cx={toX(hovered)} cy={toY(current.accumulated)} r={4} fill={color} />}
           {hasXP && points.map((point, index) => <rect key={point.date} x={Math.max(0, toX(index) - (width - pad * 2) / (points.length - 1) / 2)} y={0} width={(width - pad * 2) / (points.length - 1)} height={height} fill="transparent" onPointerEnter={() => setHovered(index)}><title>{formatShortRuDate(point.date)}: +{point.xp} XP</title></rect>)}
         </svg>
-        <motion.p initial={false} animate={{ opacity: hasXP ? 0 : 1 }} transition={chartTransition} aria-hidden="true"
-          className="secondary pointer-events-none absolute inset-0 flex items-center justify-center px-3 text-center text-xs">За этот период нет начислений XP.</motion.p>
+        <m.p initial={false} animate={{ opacity: hasXP ? 0 : 1 }} transition={chartTransition} aria-hidden="true"
+          className="secondary pointer-events-none absolute inset-0 flex items-center justify-center px-3 text-center text-xs">За этот период нет начислений XP.</m.p>
       </div>
       <div className="secondary tabular flex justify-between gap-2 text-[11px]"><span>{formatShortRuDate(points[0].date)}</span><span>{hasXP && current && `${formatShortRuDate(current.date)} · +${numberRu.format(current.xp)} XP`}</span><span>{formatShortRuDate(today)}</span></div>
     </section>

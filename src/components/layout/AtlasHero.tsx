@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { art, Star } from '../skills/CrownVisuals';
+import { art, Star } from '../skills/crownArt';
 
 type Realm = 'dawn' | 'midgard' | 'asgard' | 'alfheim';
 

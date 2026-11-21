@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
 import { BatteryCharging, ChevronDown, Leaf, Pause, Pencil } from 'lucide-react';
 import { buildCrownWorlds, findCrownNode } from '../../data/crownTree';
 import { useApexStore } from '../../store/useApexStore';
@@ -140,7 +140,7 @@ export function HabitsEnergyTracker() {
 
   return <div ref={page} className="gj-page" id="gjallarhorn" data-view={view}>
     <AnimatePresence mode="wait" initial={false}>
-      <motion.div key={view} className="gj-scene"
+      <m.div key={view} className="gj-scene"
         variants={{ enter: { opacity: 0, y: 8, pointerEvents: 'none' }, shown: { opacity: 1, y: 0, pointerEvents: 'auto' }, leave: { opacity: 0, y: -5, pointerEvents: 'none' } }}
         initial={reduced ? false : 'enter'} animate="shown" exit="leave" transition={{ duration: reduced ? 0 : .24, ease: GJ_EASE }}
         onAnimationComplete={(value) => {
@@ -158,7 +158,7 @@ export function HabitsEnergyTracker() {
               onSelectDay={chooseDay} onSelectHabit={setSelectedHabit} onStart={begin} onResume={() => openScene('session')} onEdit={edit}>
               <HabitSupport today={today} habits={habits} onEdit={edit} />
             </GjallarhornDashboard>}
-      </motion.div>
+      </m.div>
     </AnimatePresence>
     {editing && <HabitForm habit={editing === 'new' ? undefined : editing} onClose={() => {
       setEditing(null);

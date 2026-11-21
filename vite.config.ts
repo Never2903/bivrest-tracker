@@ -25,5 +25,30 @@ export default defineConfig(({ mode }) => {
   if (key && !key.trim().startsWith('sb_publishable_')) {
     throw new Error('Для VITE_SUPABASE_PUBLISHABLE_KEY используйте Publishable key из Supabase с префиксом sb_publishable_.');
   }
-  return { plugins: [react(), assistant()] };
+  return {
+    plugins: [react(), assistant()],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            const normalized = id.replace(/\\/g, '/');
+            if (
+              normalized.includes('/node_modules/react/') ||
+              normalized.includes('/node_modules/react-dom/') ||
+              normalized.includes('/node_modules/scheduler/')
+            ) {
+              return 'vendor-react';
+            }
+            if (
+              normalized.includes('/node_modules/framer-motion/') ||
+              normalized.includes('/node_modules/motion-dom/') ||
+              normalized.includes('/node_modules/motion-utils/')
+            ) {
+              return 'vendor-motion';
+            }
+          },
+        },
+      },
+    },
+  };
 });

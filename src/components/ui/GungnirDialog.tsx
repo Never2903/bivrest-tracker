@@ -1,7 +1,7 @@
 import { useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '../../utils/cn';
-import { art, Star } from '../skills/CrownVisuals';
+import { art, Star } from '../skills/crownArt';
 import { Dialog } from './Dialog';
 import { gungnirExitMs } from './useGungnirClose';
 import './gungnir.css';

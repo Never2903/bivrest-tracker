@@ -8,7 +8,7 @@ import { getHabitSessionTarget, readHabitSession } from '../../utils/habitSessio
 import { useToday } from '../../utils/useToday';
 import { HabitTodayList } from '../habits/HabitTodayList';
 import { ConsistencyPanel } from '../habits/ConsistencyPanel';
-import { art, Star } from '../skills/CrownVisuals';
+import { art, Star } from '../skills/crownArt';
 import { CreateTaskModal } from '../timeline/CreateTaskModal';
 import { DailyBigThree } from './DailyBigThree';
 import { PinnedActivityCard } from './PinnedActivityCard';

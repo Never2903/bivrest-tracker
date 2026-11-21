@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
 import { ArrowLeft, ChevronLeft, ChevronRight, Grid2X2, Pencil, Plus, Sparkles } from 'lucide-react';
 import {
   buildCrownWorlds, countCrownLeaves, CROWN_BRANCHES_PER_PAGE, CROWN_SKILLS_PER_PAGE, CROWN_WORLD_TEMPLATES, CROWN_XP, crownPrerequisite, findCrownNode, findCrownSkill, getCrownSkillSphere, skillCountLabel,
@@ -288,7 +288,7 @@ export function CrownTree() {
           onAddWorld={availableWorlds.length ? () => setWorldPicker(true) : undefined} />}
         <AnimatePresence initial={false} mode="popLayout">
           {view === 'library' && (
-            <motion.section key="library" className="crown-library"
+            <m.section key="library" className="crown-library"
               initial={reducedMotion ? false : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: reducedMotion ? 0 : 8, pointerEvents: 'none' }}
               transition={{ duration: reducedMotion ? 0 : .24, ease: [.16, 1, .3, 1] }}>
@@ -296,7 +296,7 @@ export function CrownTree() {
               <button type="button" className="crown-back" onClick={revealOverview}><ArrowLeft size={18} aria-hidden="true" /> Иггдрасиль</button>
               <h1 tabIndex={-1} ref={titleRef}>Мои навыки</h1>
               <SkillMatrix worlds={worlds} animationsVisible={animationsVisible} onCreate={() => setEditor({})} onEdit={(target) => setEditor({ target })} />
-            </motion.section>
+            </m.section>
           )}
         </AnimatePresence>
         {view === 'world' && world && (

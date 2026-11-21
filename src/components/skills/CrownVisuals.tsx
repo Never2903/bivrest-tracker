@@ -2,17 +2,10 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent,
 import { Minus, Plus } from 'lucide-react';
 import type { CrownWorld } from '../../data/crownTree';
 import { branchSwipeStep, type FiberShape, type Point, type Space } from './crownGeometry';
+import { art, Star } from './crownArt';
 import { CrownWorldSigil } from './CrownWorldSigil';
 
-export const art = {
-  root: `${import.meta.env.BASE_URL}crown/root.webp`,
-  ring: `${import.meta.env.BASE_URL}crown/ring.webp`,
-  star: `${import.meta.env.BASE_URL}crown/star.webp`,
-  weave: `${import.meta.env.BASE_URL}crown/interlace.webp`,
-  leaves: `${import.meta.env.BASE_URL}crown/leaves.webp`,
-  lotus: `${import.meta.env.BASE_URL}crown/lotus.webp`,
-  mountain: `${import.meta.env.BASE_URL}crown/mountain.webp`,
-};
+export { art, Star };
 
 export function crownTone(color: string, light: string) {
   return { '--star-color': color, '--star-light': light } as CSSProperties;
@@ -24,10 +17,6 @@ export function anchorStyle(position: Point, space: Space, size?: number, delay 
     '--node-size': size ? `${size / space.width * 100}%` : undefined,
     '--appear': `${delay}ms`,
   } as CSSProperties;
-}
-
-export function Star({ className = '' }: { className?: string }) {
-  return <img className={`crown-star ${className}`} src={art.star} alt="" draggable={false} />;
 }
 
 export function Medallion({ root = false, ornament, sigil, star = true, warm = false }: {

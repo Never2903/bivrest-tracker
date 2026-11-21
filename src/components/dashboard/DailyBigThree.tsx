@@ -4,7 +4,7 @@ import { useApexStore } from '../../store/useApexStore';
 import type { TaskBlock } from '../../types/apex';
 import { EFFORT_LABELS, MAX_DAILY_PRIORITIES } from '../../utils/behavior';
 import { formatDurationRu } from '../../utils/date';
-import { Star } from '../skills/CrownVisuals';
+import { Star } from '../skills/crownArt';
 
 export function DailyBigThree({ priorities, closed, onAdd, showAdd }: {
   priorities: TaskBlock[];

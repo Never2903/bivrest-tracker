@@ -1,14 +1,8 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
-import { motion, MotionConfig } from 'framer-motion';
+import { domAnimation, LazyMotion, m, MotionConfig } from 'framer-motion';
 import { CommandCenter } from './components/dashboard/CommandCenter';
-import { CommandPalette } from './components/layout/CommandPalette';
-import { SettingsModal } from './components/layout/SettingsModal';
-import { AssistantDialog } from './components/layout/AssistantDialog';
 import { CrownHeader } from './components/layout/CrownHeader';
 import { NAV_ITEMS } from './components/layout/navigation';
-import { WeeklyReview } from './components/review/WeeklyReview';
-import { DailyTimeline } from './components/timeline/DailyTimeline';
-import { FocusTimerOverlay } from './components/timeline/FocusTimerOverlay';
 import { Notice } from './components/ui/Notice';
 import { useApexStore } from './store/useApexStore';
 import { useCloudStatus } from './sync/cloud';
@@ -18,16 +12,30 @@ import './components/skills/crown.css';
 
 const CrownTree = lazy(() => import('./components/skills/CrownTree').then(({ CrownTree }) => ({ default: CrownTree })));
 const HabitsEnergyTracker = lazy(() => import('./components/habits/HabitsEnergyTracker').then(({ HabitsEnergyTracker }) => ({ default: HabitsEnergyTracker })));
+const DailyTimeline = lazy(() => import('./components/timeline/DailyTimeline').then(({ DailyTimeline }) => ({ default: DailyTimeline })));
+const WeeklyReview = lazy(() => import('./components/review/WeeklyReview').then(({ WeeklyReview }) => ({ default: WeeklyReview })));
+const CommandPalette = lazy(() => import('./components/layout/CommandPalette').then(({ CommandPalette }) => ({ default: CommandPalette })));
+const SettingsModal = lazy(() => import('./components/layout/SettingsModal').then(({ SettingsModal }) => ({ default: SettingsModal })));
+const FocusTimerOverlay = lazy(() => import('./components/timeline/FocusTimerOverlay').then(({ FocusTimerOverlay }) => ({ default: FocusTimerOverlay })));
+const AssistantDialog = lazy(() => import('./components/layout/AssistantDialog').then(({ AssistantDialog }) => ({ default: AssistantDialog })));
 
 export const App: React.FC = () => {
   const activeScreen = useApexStore((s) => s.activeScreen);
   const setActiveScreen = useApexStore((s) => s.setActiveScreen);
   const isCommandPaletteOpen = useApexStore((s) => s.isCommandPaletteOpen);
   const setCommandPaletteOpen = useApexStore((s) => s.setCommandPaletteOpen);
+  const isSettingsOpen = useApexStore((s) => s.isSettingsOpen);
+  const hasActiveFocusTask = useApexStore((s) => Boolean(s.activeFocusTaskId));
+  const isAssistantOpen = useApexStore((s) => Boolean(s.assistant));
   const theme = useApexStore((state) => state.theme);
   const { phase, scope, canEdit } = useCloudStatus();
   const [mapVisit, setMapVisit] = useState(0);
+  const [paletteMounted, setPaletteMounted] = useState(isCommandPaletteOpen);
   useTheme(theme);
+
+  useEffect(() => {
+    if (isCommandPaletteOpen) setPaletteMounted(true);
+  }, [isCommandPaletteOpen]);
 
   useEffect(() => {
     function openLinkedScreen() {
@@ -80,50 +88,62 @@ export const App: React.FC = () => {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="atlas-shell" data-screen={activeScreen} key={scope}>
-        <CrownHeader active={activeScreen} onNavigate={navigate} />
-        {canEdit && phase === 'conflict' && <aside className="atlas-content">
-          <div className="inset flex flex-wrap items-center justify-between gap-2 p-3" role="status">
-            <p className="text-sm">Записи изменились на другом устройстве. Откройте настройки, чтобы выбрать версию.</p>
-            <button type="button" className="action action-small" onClick={() => useApexStore.getState().setSettingsOpen(true)}>К синхронизации</button>
-          </div>
-        </aside>}
-        {!canEdit ? (
-          <main className="atlas-content" id="workspace-content" tabIndex={-1}>
-            <section className="inset grid justify-items-start gap-3 p-5">
-              <h1 className="section-title">{phase === 'checking' || phase === 'loading' ? 'Загружаем записи' : phase === 'setup' ? 'Подключите свои записи' : 'Облачные записи пока недоступны'}</h1>
-              {phase !== 'checking' && <button type="button" className="action" onClick={() => useApexStore.getState().setSettingsOpen(true)}>Открыть синхронизацию</button>}
-            </section>
-          </main>
-        ) : activeScreen === 'skills' ? (
-          <Suspense fallback={<main className="atlas-content" id="workspace-content" tabIndex={-1}><p role="status" className="secondary text-sm">Открываем карту…</p></main>}>
-            <CrownTree key={mapVisit} />
-          </Suspense>
-        ) : (
-          <main className="atlas-content" id="workspace-content" tabIndex={-1}>
-            <motion.div
-              key={activeScreen}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.17, ease: [0.16, 1, 0.3, 1] }}
-            >
-              {activeScreen === 'dashboard' && <CommandCenter />}
-              {activeScreen === 'timeline' && <DailyTimeline />}
-              {activeScreen === 'habits' && (
-                <Suspense fallback={<p role="status" className="secondary text-sm">Открываем привычки…</p>}>
-                  <HabitsEnergyTracker />
-                </Suspense>
-              )}
-              {activeScreen === 'review' && <WeeklyReview />}
-            </motion.div>
-          </main>
-        )}
-      </div>
-      <CommandPalette />
-      <SettingsModal />
-      <FocusTimerOverlay />
-      <AssistantDialog />
-      <Notice />
+      <LazyMotion features={domAnimation} strict>
+        <div className="atlas-shell" data-screen={activeScreen} key={scope}>
+          <CrownHeader active={activeScreen} onNavigate={navigate} />
+          {canEdit && phase === 'conflict' && <aside className="atlas-content">
+            <div className="inset flex flex-wrap items-center justify-between gap-2 p-3" role="status">
+              <p className="text-sm">Записи изменились на другом устройстве. Откройте настройки, чтобы выбрать версию.</p>
+              <button type="button" className="action action-small" onClick={() => useApexStore.getState().setSettingsOpen(true)}>К синхронизации</button>
+            </div>
+          </aside>}
+          {!canEdit ? (
+            <main className="atlas-content" id="workspace-content" tabIndex={-1}>
+              <section className="inset grid justify-items-start gap-3 p-5">
+                <h1 className="section-title">{phase === 'checking' || phase === 'loading' ? 'Загружаем записи' : phase === 'setup' ? 'Подключите свои записи' : 'Облачные записи пока недоступны'}</h1>
+                {phase !== 'checking' && <button type="button" className="action" onClick={() => useApexStore.getState().setSettingsOpen(true)}>Открыть синхронизацию</button>}
+              </section>
+            </main>
+          ) : activeScreen === 'skills' ? (
+            <Suspense fallback={<main className="atlas-content" id="workspace-content" tabIndex={-1}><p role="status" className="secondary text-sm">Открываем карту…</p></main>}>
+              <CrownTree key={mapVisit} />
+            </Suspense>
+          ) : (
+            <main className="atlas-content" id="workspace-content" tabIndex={-1}>
+              <m.div
+                key={activeScreen}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.17, ease: [0.16, 1, 0.3, 1] }}
+              >
+                {activeScreen === 'dashboard' && <CommandCenter />}
+                {activeScreen === 'timeline' && (
+                  <Suspense fallback={<p role="status" className="secondary text-sm">Открываем расписание…</p>}>
+                    <DailyTimeline />
+                  </Suspense>
+                )}
+                {activeScreen === 'habits' && (
+                  <Suspense fallback={<p role="status" className="secondary text-sm">Открываем привычки…</p>}>
+                    <HabitsEnergyTracker />
+                  </Suspense>
+                )}
+                {activeScreen === 'review' && (
+                  <Suspense fallback={<p role="status" className="secondary text-sm">Открываем обзор…</p>}>
+                    <WeeklyReview />
+                  </Suspense>
+                )}
+              </m.div>
+            </main>
+          )}
+        </div>
+        <Suspense fallback={null}>
+          {paletteMounted && <CommandPalette />}
+          {isSettingsOpen && <SettingsModal />}
+          {hasActiveFocusTask && <FocusTimerOverlay />}
+          {isAssistantOpen && <AssistantDialog />}
+        </Suspense>
+        <Notice />
+      </LazyMotion>
     </MotionConfig>
   );
 };

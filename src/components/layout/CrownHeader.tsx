@@ -1,7 +1,7 @@
 import { Search, Settings2, Sparkles } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
 import type { ScreenId } from '../../types/apex';
-import { Star } from '../skills/CrownVisuals';
+import { Star } from '../skills/crownArt';
 import { NAV_ITEMS } from './navigation';
 
 interface CrownHeaderProps {
