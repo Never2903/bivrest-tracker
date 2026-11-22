@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ChevronDown, KeyRound, Send, Sparkles, Square } from 'lucide-react';
+import { CalendarPlus, ChevronDown, GitBranch, KeyRound, Play, Send, Sparkles, Square } from 'lucide-react';
 import { countAtlasStats, summarizeAtlas, type AssistantMessage, type AssistantSkillContext } from '../../data/assistant';
+import { buildCrownWorlds, findCrownSkill, getCrownSkillSphere } from '../../data/crownTree';
 import { useApexStore } from '../../store/useApexStore';
 import { getCloudAccessToken, useCloudStatus } from '../../sync/cloud';
+import { findOpenSlot } from '../../utils/behavior';
+import { addDaysISO } from '../../utils/date';
 import { numberRu } from '../../utils/progress';
 import { useToday } from '../../utils/useToday';
 import { Dialog } from '../ui/Dialog';
@@ -115,7 +118,105 @@ function AssistantChat({ skill, onClose }: { skill?: AssistantSkillContext; onCl
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [pending, setPending] = useState('');
   const [error, setError] = useState('');
+  const [actionStatus, setActionStatus] = useState('');
   const activeRequest = useRef<AbortController>();
+  const crownMatch = useMemo(() => {
+    const worlds = buildCrownWorlds(skills, crownLayout);
+    const titleQuery = skill?.title.trim().toLowerCase();
+    for (const world of worlds) {
+      for (const branch of world.branches) {
+        for (const leaf of branch.leaves) {
+          if (titleQuery && leaf.title.toLowerCase() === titleQuery) {
+            const matchedSkill = findCrownSkill(leaf, skills);
+            return {
+              title: leaf.title,
+              minutes: matchedSkill?.practiceMinutes ?? leaf.minutes,
+              sphereId: matchedSkill?.sphereId ?? getCrownSkillSphere(world, leaf, spheres) ?? spheres[0]?.id ?? 'personal',
+              skillId: matchedSkill?.id ?? leaf.existingId ?? leaf.id,
+              description: matchedSkill?.description ?? leaf.description,
+              location: { worldId: world.id, branchId: branch.id, leafId: leaf.id },
+            };
+          }
+        }
+      }
+    }
+    const existingSkill = (titleQuery ? skills.find((item) => item.name.toLowerCase() === titleQuery) : undefined)
+      ?? skills.find((item) => !item.archived);
+    if (existingSkill) {
+      return {
+        title: skill?.title ?? existingSkill.name,
+        minutes: skill?.minutes ?? existingSkill.practiceMinutes ?? 25,
+        sphereId: existingSkill.sphereId,
+        skillId: existingSkill.id,
+        description: skill?.description ?? existingSkill.description,
+        location: undefined,
+      };
+    }
+    return {
+      title: skill?.title ?? 'Фокус-сессия',
+      minutes: skill?.minutes ?? 25,
+      sphereId: spheres[0]?.id ?? 'personal',
+      skillId: undefined,
+      description: skill?.description ?? '',
+      location: undefined,
+    };
+  }, [crownLayout, skill, skills, spheres]);
+
+  function runQuickSession(startFocus: boolean) {
+    const current = useApexStore.getState();
+    const targetDay = current.reflections[today] ? addDaysISO(today, 1) : today;
+    const duration = Math.min(480, Math.max(5, Math.round(crownMatch.minutes || 25)));
+    const now = new Date();
+    const earliest = targetDay === today ? Math.max(9 * 60, now.getHours() * 60 + now.getMinutes()) : 9 * 60;
+    const slot = findOpenSlot(current.tasks, targetDay, duration, earliest) ?? undefined;
+
+    if (startFocus) {
+      const existing = current.tasks.find((item) => !item.isCompleted && item.title.toLowerCase() === crownMatch.title.toLowerCase());
+      if (existing) {
+        current.setActiveFocusTask(existing.id);
+        onClose();
+        return;
+      }
+    }
+
+    const validSphere = spheres.find((item) => item.id === crownMatch.sphereId)?.id ?? spheres[0]?.id;
+    if (!validSphere) return;
+    const linked = crownMatch.skillId
+      ? { id: crownMatch.skillId, name: crownMatch.title, sphereId: validSphere, description: crownMatch.description }
+      : undefined;
+    const result = current.addTask(
+      {
+        title: crownMatch.title,
+        sphereId: validSphere,
+        skillId: crownMatch.skillId,
+        date: targetDay,
+        startTime: slot,
+        durationMinutes: duration,
+        isBigThree: false,
+        energy: 'medium',
+        placement: 'day',
+      },
+      true,
+      linked,
+    );
+    if (!result.ok) {
+      setActionStatus(result.error);
+      return;
+    }
+    if (startFocus) {
+      current.setActiveFocusTask(result.task.id);
+      onClose();
+      return;
+    }
+    setActionStatus(`Запланировано: ${crownMatch.title} (${slot ?? (targetDay === today ? 'сегодня' : 'завтра')})`);
+  }
+
+  function openSkillInCrown() {
+    if (!crownMatch.location) return;
+    useApexStore.getState().focusCrownNode(crownMatch.location);
+    onClose();
+  }
+
   const chat = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
@@ -536,6 +637,25 @@ function AssistantChat({ skill, onClose }: { skill?: AssistantSkillContext; onCl
           </article>)}
           {pending && <><article className="assistant-message inset" data-role="user"><p className="eyebrow">Вы</p><p className="assistant-copy">{pending}</p></article><p className="secondary text-sm" role="status">{providerName} готовит ответ…</p></>}
         </div>}
+        {(skill || messages.some((message) => message.role === 'assistant')) && !pending && (
+          <div className="inset grid gap-2 p-2.5" aria-label="Быстрые действия">
+            <p className="eyebrow">Применить к атласу</p>
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" className="action action-small" onClick={() => runQuickSession(false)}>
+                <CalendarPlus size={14} aria-hidden="true" /> Сессия в план
+              </button>
+              <button type="button" className="action action-small action-primary" onClick={() => runQuickSession(true)}>
+                <Play size={14} aria-hidden="true" /> Запустить фокус
+              </button>
+              {crownMatch.location && (
+                <button type="button" className="action action-small action-quiet" onClick={openSkillInCrown}>
+                  <GitBranch size={14} aria-hidden="true" /> На карте
+                </button>
+              )}
+            </div>
+            {actionStatus && <p role="status" className="success-text text-xs">{actionStatus}</p>}
+          </div>
+        )}
         </div>
 
         {(connected || error) && !authRequired && <form className="assistant-compose grid gap-2" onSubmit={(event) => { void submit(event); }}>

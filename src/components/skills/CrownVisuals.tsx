@@ -4,6 +4,7 @@ import type { CrownWorld } from '../../data/crownTree';
 import { branchSwipeStep, type FiberShape, type Point, type Space } from './crownGeometry';
 import { art, Star } from './crownArt';
 import { CrownWorldSigil } from './CrownWorldSigil';
+import './crownFibers.css';
 
 export { art, Star };
 
@@ -28,8 +29,8 @@ export function Medallion({ root = false, ornament, sigil, star = true, warm = f
 }) {
   return (
     <span className={`crown-medallion ${root ? 'crown-medallion-root' : ''}`} data-warm={warm} aria-hidden="true">
-      <img className="crown-medallion-engraving" src={root ? art.root : art.ring} alt="" draggable={false} />
-      {ornament && <img className={`crown-ornament crown-ornament-${ornament}`} src={art[ornament]} alt="" draggable={false} />}
+      <img className="crown-medallion-engraving" src={root ? art.root : art.ring} alt="" draggable={false} decoding="async" />
+      {ornament && <img className={`crown-ornament crown-ornament-${ornament}`} src={art[ornament]} alt="" draggable={false} decoding="async" />}
       {!root && (sigil ? <CrownWorldSigil sigil={sigil} /> : star && <Star className="crown-medallion-star" />)}
     </span>
   );
@@ -46,7 +47,53 @@ export interface EnergyEdge extends FiberShape {
   pulse?: { id: string; delay: number; duration: number };
 }
 
-export function EnergyFibers({ space, edges, lightweight = false }: { space: Space; edges: EnergyEdge[]; lightweight?: boolean }) {
+export function EnergyFibers({ space, edges, lightweight = false, dense = false, canopyDelay = 520 }: {
+  space: Space;
+  edges: EnergyEdge[];
+  lightweight?: boolean;
+  dense?: boolean;
+  canopyDelay?: number;
+}) {
+  if (dense) {
+    const trunks = edges.filter((edge) => edge.depth === 'spine');
+    const canopy = edges.filter((edge) => edge.depth !== 'spine');
+    return (
+      <>
+        <svg className="crown-fibers crown-fibers-trunks" width="100%" height="100%" viewBox={`0 0 ${space.width} ${space.height}`} preserveAspectRatio="none" aria-hidden="true">
+          {trunks.map((edge) => {
+            const duration = 680;
+            const flowTime = Math.max(1550, Math.min(4500, Math.round(Math.hypot(edge.to.x - edge.from.x, edge.to.y - edge.from.y) * 6.1)));
+            return (
+              <g key={edge.id} className="crown-fiber crown-fiber-spine" data-primary={Boolean(edge.active)} data-quiet={Boolean(edge.quiet)}
+                style={{ ...crownTone(edge.color, edge.light), '--trace-delay': `${edge.delay}ms`, '--trace-time': `${duration}ms`, '--flow-delay': `${edge.delay + duration / 2}ms`, '--flow-time': `${flowTime}ms` } as CSSProperties}>
+                {!lightweight && edge.threads.map((path, index) => <path key={index} className={`crown-thread crown-thread-${index} crown-trace`} d={path} pathLength={1} />)}
+                <path className="crown-fiber-halo crown-trace" d={edge.path} pathLength={1} />
+                <path className="crown-fiber-color crown-trace" d={edge.path} pathLength={1} />
+                <path className="crown-fiber-core crown-trace" d={edge.path} pathLength={1} />
+                <path className="crown-fiber-tip" d={edge.path} pathLength={1} />
+                {!lightweight && !edge.quiet && <path className="crown-fiber-flow" d={edge.path} pathLength={1} />}
+                {edge.pulse && <path key={edge.pulse.id} className="skill-level-current" d={edge.path} pathLength={1}
+                  style={{ '--level-up-delay': `${edge.pulse.delay}ms`, '--level-up-flight': `${edge.pulse.duration}ms` } as CSSProperties} />}
+              </g>
+            );
+          })}
+        </svg>
+        <svg className="crown-fibers crown-fibers-canopy" data-dense="true" width="100%" height="100%" viewBox={`0 0 ${space.width} ${space.height}`} preserveAspectRatio="none" aria-hidden="true"
+          style={{ '--canopy-delay': `${canopyDelay}ms` } as CSSProperties}>
+          {canopy.map((edge) => (
+            <g key={edge.id} className={`crown-fiber crown-fiber-${edge.depth}`} data-primary={Boolean(edge.active)} data-quiet={Boolean(edge.quiet)}
+              style={crownTone(edge.color, edge.light)}>
+              <path className="crown-fiber-halo" d={edge.path} />
+              <path className="crown-fiber-core" d={edge.path} />
+              {edge.pulse && <path key={edge.pulse.id} className="skill-level-current" d={edge.path} pathLength={1}
+                style={{ '--level-up-delay': `${edge.pulse.delay}ms`, '--level-up-flight': `${edge.pulse.duration}ms` } as CSSProperties} />}
+            </g>
+          ))}
+        </svg>
+      </>
+    );
+  }
+
   return (
     <svg className="crown-fibers" width="100%" height="100%" viewBox={`0 0 ${space.width} ${space.height}`} preserveAspectRatio="none" aria-hidden="true">
       {edges.map((edge) => {
@@ -131,9 +178,12 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
   const pointers = useRef<Map<number, Point>>(new Map());
   const pinch = useRef<{ dist: number; mid: Point; rect: { left: number; top: number }; origin: { zoom: number; x: number; y: number } } | null>(null);
   const suppressClick = useRef(false);
-  const scale = scene ? Math.min(size.width / scene.width, size.height / scene.height) : 1;
-  const width = scene ? scene.width * scale : size.width;
-  const height = scene ? scene.height * scale : size.height;
+  const sceneWidth = scene?.width ?? 0;
+  const sceneHeight = scene?.height ?? 0;
+  const lastSizeRef = useRef(emptySize);
+  const scale = sceneWidth && sceneHeight ? Math.min(size.width / sceneWidth, size.height / sceneHeight) : 1;
+  const width = sceneWidth ? sceneWidth * scale : size.width;
+  const height = sceneHeight ? sceneHeight * scale : size.height;
   const isZoomed = camera.zoom > 1.01;
   const canDrag = overview || isZoomed;
 
@@ -177,29 +227,32 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
   useLayoutEffect(() => {
     const element = viewport.current;
     if (!element) return;
-    const measure = () => {
-      const { clientWidth, clientHeight } = element;
-      setSize((previous) => previous.width === clientWidth && previous.height === clientHeight
-        ? previous : { width: clientWidth, height: clientHeight });
+    const syncLayout = (clientWidth: number, clientHeight: number, force: boolean) => {
+      if (!force && lastSizeRef.current.width === clientWidth && lastSizeRef.current.height === clientHeight) return;
+      lastSizeRef.current = { width: clientWidth, height: clientHeight };
+      const nextScale = sceneWidth && sceneHeight ? Math.min(clientWidth / sceneWidth, clientHeight / sceneHeight) : 1;
+      const nextWidth = sceneWidth ? sceneWidth * nextScale : clientWidth;
+      const nextHeight = sceneHeight ? sceneHeight * nextScale : clientHeight;
+      const nextCamera = {
+        zoom: initialZoom,
+        x: (clientWidth - nextWidth * initialZoom) / 2,
+        y: (clientHeight - nextHeight * initialZoom) / 2,
+      };
+      element.removeAttribute('data-animate');
+      element.removeAttribute('data-dragging');
+      cameraRef.current = nextCamera;
+      drag.current = null;
+      pointers.current.clear();
+      pinch.current = null;
+      setSize((previous) => (previous.width === clientWidth && previous.height === clientHeight
+        ? previous : { width: clientWidth, height: clientHeight }));
+      setCamera(nextCamera);
     };
-    measure();
-    const observer = new ResizeObserver(measure);
+    syncLayout(element.clientWidth, element.clientHeight, true);
+    const observer = new ResizeObserver(() => syncLayout(element.clientWidth, element.clientHeight, false));
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
-
-  useLayoutEffect(() => {
-    if (viewport.current) {
-      viewport.current.removeAttribute('data-animate');
-      viewport.current.removeAttribute('data-dragging');
-    }
-    const next = { zoom: initialZoom, x: (size.width - width * initialZoom) / 2, y: (size.height - height * initialZoom) / 2 };
-    cameraRef.current = next;
-    setCamera(next);
-    drag.current = null;
-    pointers.current.clear();
-    pinch.current = null;
-  }, [height, initialZoom, resetKey, size.height, size.width, width]);
+  }, [initialZoom, resetKey, sceneHeight, sceneWidth]);
 
   function constrain(position: Point, zoom: number) {
     return {
@@ -365,7 +418,7 @@ export function MapViewport({ children, mode, aspectRatio, scene, initialZoom = 
         <div ref={contentRef} className="crown-map-content"
           onTransitionEnd={(event) => { if (event.target === event.currentTarget) setAnimateAttr(false); }}
           style={width ? { width, height, transform: `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.zoom})` } : undefined}>
-          {children}
+          {width > 0 && height > 0 && children}
         </div>
       </div>
       {milestone}

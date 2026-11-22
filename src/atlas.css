@@ -322,3 +322,5 @@
   .atlas-date-controls { grid-auto-flow: row; }
   .atlas-date-today { grid-column: 1 / -1; justify-self: start; }
 }
+
+.crown-star { display: inline-block; width: 1.5em; max-width: none; aspect-ratio: 1; object-fit: contain; filter: var(--art-tint, hue-rotate(178deg) saturate(.88)) drop-shadow(0 0 4px var(--star-color, #ffc675)); pointer-events: none; }

@@ -30,7 +30,7 @@ function Meter({ progress, levelUp }: { progress: Progress; levelUp?: SkillLevel
   );
 }
 
-export function CrownInsightCard({ world, branch, leaf, skill, prerequisite, levelUp, onOpen }: {
+export function CrownInsightCard({ world, branch, leaf, skill, prerequisite, levelUp, onOpen, onSelectPrerequisite }: {
   world: CrownWorld;
   branch?: CrownBranch;
   leaf?: CrownLeaf;
@@ -38,6 +38,7 @@ export function CrownInsightCard({ world, branch, leaf, skill, prerequisite, lev
   prerequisite?: CrownLeaf;
   levelUp?: SkillLevelUp;
   onOpen: () => void;
+  onSelectPrerequisite?: () => void;
 }) {
   const progress = getCrownProgress(skill);
 
@@ -64,6 +65,11 @@ export function CrownInsightCard({ world, branch, leaf, skill, prerequisite, lev
             </>
           )}
           {world.id !== 'asgard' && <Divider />}
+          {prerequisite && onSelectPrerequisite && (
+            <button type="button" className="crown-outline mb-2 w-full" onClick={onSelectPrerequisite}>
+              Перейти к «{prerequisite.title}» <ArrowRight size={17} aria-hidden="true" />
+            </button>
+          )}
           <button type="button" className="crown-outline crown-open" onClick={onOpen}>{prerequisite ? 'Условие открытия' : 'Открыть навык'} <ArrowRight size={19} aria-hidden="true" /></button>
         </>
       ) : world.branches.length ? (
@@ -136,9 +142,10 @@ interface DetailProps {
   onPlan: () => void;
   onComplete: () => void;
   onStats: () => void;
+  onSelectPrerequisite?: () => void;
 }
 
-export function CrownSkillDetail({ leaf, skill, habit, prerequisite, narrow, canOpenStats, levelUp, burst, message, onPlan, onComplete, onStats }: DetailProps) {
+export function CrownSkillDetail({ leaf, skill, habit, prerequisite, narrow, canOpenStats, levelUp, burst, message, onPlan, onComplete, onStats, onSelectPrerequisite }: DetailProps) {
   const progress = getCrownProgress(skill);
   const maxed = progress.level >= 100;
 
@@ -168,7 +175,16 @@ export function CrownSkillDetail({ leaf, skill, habit, prerequisite, narrow, can
           <button type="button" className="crown-outline" onClick={onComplete} disabled={Boolean(prerequisite)}><Check size={19} aria-hidden="true" /> Отметить выполнение</button>
           <button type="button" className="crown-stat-link" onClick={onStats} disabled={!canOpenStats}><BarChart3 size={16} aria-hidden="true" /> История и статистика <ArrowRight size={15} aria-hidden="true" /></button>
         </div>
-        {prerequisite && <p className="crown-card-note"><LockKeyhole size={14} aria-hidden="true" /> Сначала выполните сессию «{prerequisite.title}».</p>}
+        {prerequisite && (
+          <div className="mt-2 grid gap-2">
+            <p className="crown-card-note"><LockKeyhole size={14} aria-hidden="true" /> Сначала выполните сессию «{prerequisite.title}».</p>
+            {onSelectPrerequisite && (
+              <button type="button" className="crown-outline w-full" onClick={onSelectPrerequisite}>
+                Перейти к «{prerequisite.title}» <ArrowRight size={17} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
         <p className="crown-detail-feedback" role="status">
           {levelUp
             ? <span key={levelUp.id} className="crown-xp-burst"><Sparkles size={16} aria-hidden="true" />Новый уровень {levelUp.toLevel}</span>

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
 import { ArrowLeft, ChevronLeft, ChevronRight, Grid2X2, Pencil, Plus, Sparkles } from 'lucide-react';
 import {
@@ -20,6 +20,7 @@ import { CrownWorldSigil } from './CrownWorldSigil';
 import { SkillEditor } from './SkillEditor';
 import { crownTone, Star } from './CrownVisuals';
 import { useSkillLevelUp } from './SkillLevelUp';
+import './crown.css';
 
 function getResponsiveLayout(width: number, height: number) {
   const narrow = width < 850;
@@ -59,6 +60,8 @@ export function CrownTree() {
   const logPractice = useApexStore((state) => state.logSkillPractice);
   const openAssistant = useApexStore((state) => state.openAssistant);
   const notify = useApexStore((state) => state.showNotice);
+  const pendingCrownFocus = useApexStore((state) => state.pendingCrownFocus);
+  const focusCrownNode = useApexStore((state) => state.focusCrownNode);
 
   const worlds = useMemo(() => buildCrownWorlds(skills, layout), [skills, layout]);
   const availableWorlds = CROWN_WORLD_TEMPLATES.filter((option) => !worlds.some((item) => item.id === option.id));
@@ -107,6 +110,32 @@ export function CrownTree() {
     const heading = view === 'overview' ? host.current?.querySelector<HTMLElement>('.crown-overview h1') : titleRef.current;
     heading?.focus({ preventScroll: true });
   }, [view, headingKey]);
+
+  useEffect(() => {
+    if (!pendingCrownFocus) return;
+    const targetWorld = worlds.find((item) => item.id === pendingCrownFocus.worldId);
+    const targetBranch = targetWorld?.branches.find((item) => item.id === pendingCrownFocus.branchId)
+      ?? targetWorld?.branches.find((item) => item.leaves.some((itemLeaf) => itemLeaf.id === pendingCrownFocus.leafId));
+    const targetLeaf = targetBranch?.leaves.find((item) => item.id === pendingCrownFocus.leafId);
+    if (targetWorld) {
+      shouldFocus.current = true;
+      setBranchOnEntrance(true);
+      setWorldId(targetWorld.id);
+      setBranchPage(0);
+      setLeafPage(0);
+      setBranchId(targetBranch?.id ?? targetWorld.initialBranch ?? targetWorld.branches[0]?.id ?? null);
+      setLeafId(targetLeaf?.id ?? targetBranch?.leaves[0]?.id ?? null);
+      setDetail(false);
+      setLibrary(false);
+    }
+    focusCrownNode(null);
+  }, [focusCrownNode, pendingCrownFocus, worlds]);
+
+  function jumpToPrerequisite() {
+    if (!requirement) return;
+    const location = findCrownNode(worlds, requirement.id);
+    if (location) revealWorld(location.world.id, location.branch, location.leaf);
+  }
 
   function revealWorld(id: WorldId, selectedBranch?: CrownBranch, selectedLeaf?: CrownLeaf) {
     const chosen = worlds.find((item) => item.id === id);
@@ -329,7 +358,8 @@ export function CrownTree() {
             </div>
             <div className="crown-world-side">
               <CrownInsightCard key={leaf?.id ?? 'empty'} world={world} branch={branch} leaf={leaf} skill={skill} prerequisite={requirement}
-                levelUp={worldLevelUp?.skillId === skill?.id ? worldLevelUp : undefined} onOpen={revealDetail} />
+                levelUp={worldLevelUp?.skillId === skill?.id ? worldLevelUp : undefined} onOpen={revealDetail}
+                onSelectPrerequisite={requirement ? jumpToPrerequisite : undefined} />
               {leaf && <div className="crown-item-actions"><button type="button" className="action action-small" onClick={editSelected}><Pencil size={15} aria-hidden="true" /> Редактировать</button><button type="button" className="action action-small action-violet" onClick={analyzeSelected}><Sparkles size={15} aria-hidden="true" /> GPT</button></div>}
             </div>
           </section>
@@ -347,7 +377,8 @@ export function CrownTree() {
             </header>
             <CrownSkillDetail key={leaf.id} narrow={narrow} leaf={leaf} skill={skill} habit={habit} prerequisite={requirement} canOpenStats={Boolean(skill || draft)} levelUp={detailLevelUp}
               burst={feedback.id} message={feedback.text} onPlan={() => { if (!requirement && draft) setDialog('plan'); }}
-              onComplete={() => practice(world, leaf)} onStats={() => setDialog('stats')} />
+              onComplete={() => practice(world, leaf)} onStats={() => setDialog('stats')}
+              onSelectPrerequisite={requirement ? jumpToPrerequisite : undefined} />
             {energyBurst > 0 && <div key={energyBurst} className="crown-practice-light" aria-hidden="true" />}
           </section>
         )}

@@ -1,0 +1,53 @@
+.crown-fibers { display: block; position: absolute; inset: 0; overflow: visible; pointer-events: none; z-index: 0; }
+.crown-fiber { --crown-curve: cubic-bezier(.18, .79, .26, 1); --core-width: 2.4px; --color-width: 5px; --halo-width: 19px; --thread-width: 0.75px; --core-opacity: .95; --color-opacity: .58; --halo-opacity: .25; }
+.crown-fiber[data-primary='true'] { --core-width: 3.2px; --color-width: 6.2px; --halo-width: 23px; --color-opacity: .78; --halo-opacity: .36; }
+.crown-fiber-twig { --core-width: 1.55px; --color-width: 3.6px; --halo-width: 11px; --thread-width: .6px; --core-opacity: .78; --color-opacity: .45; --halo-opacity: .18; }
+.crown-fiber-twig[data-primary='true'] { --core-width: 2.05px; --color-width: 4.2px; --halo-width: 13px; --color-opacity: .74; --halo-opacity: .26; }
+.crown-fiber-leaf { --core-width: 1.05px; --color-width: 2px; --halo-width: 7px; --thread-width: .43px; --core-opacity: .64; --color-opacity: .23; --halo-opacity: .19; }
+.crown-fiber[data-quiet='true'] { opacity: .52; }
+/* The normalized reveal and flow dashes scale with the path at every zoom level. */
+.crown-fiber path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.crown-fiber .crown-trace { stroke-dasharray: 1 1; stroke-dashoffset: 0; animation: crown-grow var(--trace-time) var(--crown-curve) both var(--trace-delay); }
+.crown-thread { stroke: var(--star-color); stroke-width: var(--thread-width); opacity: .56; }
+.crown-thread-0, .crown-thread-3 { opacity: .30; }
+.crown-fiber-halo { stroke: var(--star-color); stroke-width: var(--halo-width); opacity: var(--halo-opacity); filter: blur(5px); }
+.crown-fiber-color { stroke: var(--star-color); stroke-width: var(--color-width); opacity: var(--color-opacity); filter: blur(1.4px); }
+.crown-fiber-core { stroke: var(--star-light); stroke-width: var(--core-width); opacity: var(--core-opacity); filter: drop-shadow(0 0 4px var(--star-color)); }
+.crown-fiber-tip { opacity: 0; stroke: #fffdf1; stroke-width: calc(var(--core-width) + 1.7px); stroke-dasharray: .019 1.98; filter: drop-shadow(0 0 7px var(--star-color)); animation: crown-grow-tip var(--trace-time) var(--crown-curve) both var(--trace-delay); }
+.crown-fiber-flow {
+  stroke: #fffef7;
+  stroke-width: calc(var(--core-width) + 1px);
+  stroke-dasharray: .030 .022 .065 .883;
+  stroke-dashoffset: 1.09;
+  opacity: 0;
+  filter: drop-shadow(0 0 4px #ffffff) drop-shadow(0 0 8px var(--star-color));
+  animation: crown-current var(--flow-time) linear var(--flow-delay) infinite;
+}
+.crown-fiber-leaf :is(.crown-fiber-halo, .crown-fiber-color, .crown-fiber-core),
+.crown-fibers-canopy :is(.crown-fiber-halo, .crown-fiber-color, .crown-fiber-core) { filter: none; }
+.crown-fibers-canopy .crown-fiber-twig { --halo-opacity: .24; }
+.crown-fibers-canopy {
+  transform-origin: center center;
+  will-change: opacity, transform;
+  animation: crown-canopy-bloom 560ms var(--crown-curve) both var(--canopy-delay, 520ms);
+}
+@keyframes crown-canopy-bloom {
+  from { opacity: 0; transform: scale(.965); }
+  to { opacity: 1; transform: scale(1); }
+}
+.crown-fiber-twig .crown-fiber-flow { stroke-dasharray: .045 .955; opacity: 0; }
+.crown-fiber-leaf .crown-fiber-flow { stroke-width: 1.4px; stroke-dasharray: .04 .96; }
+@keyframes crown-grow { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes crown-grow-tip { 0% { opacity: 0; stroke-dashoffset: .017; } 10%, 74% { opacity: 1; } 100% { opacity: 0; stroke-dashoffset: -1; } }
+@keyframes crown-current { 0% { opacity: 0; stroke-dashoffset: 1.09; } 10%, 60% { opacity: 1; } 83%, 100% { opacity: 0; stroke-dashoffset: -.11; } }
+
+@media (max-width: 849px), (pointer: coarse) {
+  .crown-fiber-halo { filter: none; opacity: .16; }
+  .crown-fiber-color { filter: none; opacity: .45; }
+  .crown-fiber-core, .crown-fiber-flow, .crown-fiber-tip { filter: none; }
+  .crown-fiber-flow { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .crown-fibers-canopy, .crown-fiber .crown-trace { animation: none !important; }
+  .crown-fiber-flow, .crown-fiber-tip { display: none; }
+}

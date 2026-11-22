@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { createSeedData } from '../data/seedData';
 import { buildCrownWorlds, CROWN_BRANCH_LIMIT, CROWN_WORLD_TEMPLATES, createsCrownCycle, crownPrerequisite, findCrownNode, findCrownSkill, findCrownTemplate, getActiveCrownWorldTemplates, getCrownProgress, getCrownSkillSphere, type CrownWorldEdit, type WorldId } from '../data/crownTree';
 import type { AssistantSkillContext } from '../data/assistant';
 import {
@@ -42,6 +41,45 @@ export interface SkillLevelUp {
   toLevel: number;
   fromRatio: number;
   toRatio: number;
+}
+
+export interface CrownFocusTarget {
+  worldId: WorldId;
+  branchId?: string;
+  leafId?: string;
+}
+
+function ensureLinkedSkill(
+  state: WorkspaceData,
+  skillId?: string,
+  fallbackSphereId?: SphereId,
+): { skill?: Skill; skills: Skill[] } {
+  if (skillId) {
+    const existing = state.skills.find((item) => item.id === skillId);
+    if (existing) return { skill: existing, skills: state.skills };
+    const worlds = buildCrownWorlds(state.skills, state.crownLayout);
+    const node = findCrownNode(worlds, skillId);
+    if (node) {
+      const found = findCrownSkill(node.leaf, state.skills);
+      if (found) return { skill: found, skills: state.skills };
+      const sphereId = getCrownSkillSphere(node.world, node.leaf, state.spheres) ?? fallbackSphereId ?? 'personal';
+      const template = findCrownTemplate(node.leaf.id);
+      const created: Skill = {
+        ...createSkillRecord({
+          id: node.leaf.existingId ?? node.leaf.id,
+          name: node.leaf.title,
+          sphereId,
+          description: node.leaf.description,
+          icon: 'Sparkles',
+        }),
+        crownNodeId: template?.leaf.id,
+        practiceMinutes: node.leaf.minutes,
+      };
+      return { skill: created, skills: [...state.skills, created] };
+    }
+  }
+  const fallback = fallbackSphereId ? state.skills.find((item) => !item.archived && item.sphereId === fallbackSphereId) : undefined;
+  return { skill: fallback, skills: state.skills };
 }
 
 function uid(prefix: string): string {
@@ -203,11 +241,13 @@ export interface ApexState extends WorkspaceData {
   assistant: { skill?: AssistantSkillContext } | null;
   notice: { id: string; text: string; kind: 'message' | 'xp' | 'level' } | null;
   skillLevelUps: SkillLevelUp[];
+  pendingCrownFocus: CrownFocusTarget | null;
 
   // Навигация и модалки
   setActiveScreen: (screen: ScreenId) => void;
   setActiveFocusTask: (taskId: string | null) => void;
   openHabitFocus: () => void;
+  focusCrownNode: (focus: CrownFocusTarget | null) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
   openAssistant: (skill?: AssistantSkillContext) => void;
@@ -273,10 +313,12 @@ export const useApexStore = create<ApexState>()(
       assistant: null,
       notice: null,
       skillLevelUps: [],
+      pendingCrownFocus: null,
 
       setActiveScreen: (screen) => set({ activeScreen: screen, habitFocusRequested: false }),
       setActiveFocusTask: (taskId) => set({ activeFocusTaskId: taskId }),
       openHabitFocus: () => set({ activeScreen: 'habits', habitFocusRequested: true }),
+      focusCrownNode: (focus) => set(focus ? { pendingCrownFocus: focus, activeScreen: 'skills', habitFocusRequested: false } : { pendingCrownFocus: null }),
       setCommandPaletteOpen: (open) => set({ isCommandPaletteOpen: open }),
       setSettingsOpen: (open) => set({ isSettingsOpen: open }),
       openAssistant: (skill) => set({ assistant: { skill } }),
@@ -515,19 +557,25 @@ export const useApexStore = create<ApexState>()(
         const nextCompleted = !task.isCompleted;
         const date = getTodayISO();
         if (nextCompleted && task.date > date && task.placement !== 'backlog') return get().showNotice('Сначала перенесите задачу на сегодня.');
-        const skill =
-          state.skills.find((sk) => sk.id === task.skillId) ||
-          state.skills.find((sk) => !sk.archived && sk.sphereId === task.sphereId);
+        const resolved = nextCompleted
+          ? ensureLinkedSkill(state, task.skillId, task.sphereId)
+          : {
+              skill: state.skills.find((sk) => sk.id === task.skillId)
+                || state.skills.find((sk) => !sk.archived && sk.sphereId === task.sphereId),
+              skills: state.skills,
+            };
+        const skill = resolved.skill;
+        const baseSkills = resolved.skills;
         const sourceId = `task:${task.id}`;
-        const priorReward = state.skills.flatMap((item) => item.history).find((entry) => entry.sourceId === sourceId)?.xpGained
+        const priorReward = baseSkills.flatMap((item) => item.history).find((entry) => entry.sourceId === sourceId)?.xpGained
           ?? state.detachedSkillXp[sourceId] ?? (!skill && task.completedOn ? task.xpReward : 0);
         const delta = nextCompleted ? task.xpReward : -priorReward;
-        const skills = state.skills.map((item) => {
+        const skills = baseSkills.map((item) => {
           if (!delta || (nextCompleted ? item.id !== skill?.id : !item.history.some((entry) => entry.sourceId === sourceId))) return item;
           return applyXpToSkill(item, delta, `Задача: ${task.title}`, date, sourceId);
         });
         set((s) => ({
-          tasks: s.tasks.map((task) => task.id === id ? { ...task, isCompleted: nextCompleted, completedOn: nextCompleted ? date : undefined } : task),
+          tasks: s.tasks.map((item) => item.id === id ? { ...item, isCompleted: nextCompleted, completedOn: nextCompleted ? date : undefined } : item),
           detachedSkillXp: forgetDetachedXp(s.detachedSkillXp, sourceId),
           ...trackSkillProgress(s, skills),
           profile: applyXpToProfile(s.profile, delta),
@@ -537,16 +585,52 @@ export const useApexStore = create<ApexState>()(
           const leveled = skill && newLevel !== undefined && newLevel > skill.level;
           const profileLevel = get().profile.level;
           const profileLeveled = profileLevel > state.profile.level;
-          get().showNotice(leveled && skill ? `${skill.name} · уровень ${newLevel}` : profileLeveled ? `Профиль · уровень ${profileLevel}` : `+${delta} XP · задача выполнена`, leveled || profileLeveled ? 'level' : 'xp');
+          get().showNotice(
+            leveled && skill ? `${skill.name} · уровень ${newLevel}` : profileLeveled ? `Профиль · уровень ${profileLevel}` : `+${delta} XP · ${skill ? skill.name : 'задача выполнена'}`,
+            leveled || profileLeveled ? 'level' : 'xp',
+          );
         }
       },
 
       logFocusSession: (id, seconds) => {
         if (!Number.isFinite(seconds) || seconds < 1) return;
         const date = getTodayISO();
-        set((state) => ({ tasks: state.tasks.map((task) => task.id === id ? {
-          ...task, focusSessions: [...(task.focusSessions ?? []), { date, seconds: Math.floor(seconds) }],
-        } : task) }));
+        const wholeSeconds = Math.floor(seconds);
+        const state = get();
+        const task = state.tasks.find((item) => item.id === id);
+        if (!task) return;
+        const updatedTasks = state.tasks.map((item) => item.id === id ? {
+          ...item, focusSessions: [...(item.focusSessions ?? []), { date, seconds: wholeSeconds }],
+        } : item);
+
+        if (wholeSeconds < 60) {
+          set({ tasks: updatedTasks });
+          return;
+        }
+
+        const focusXp = Math.min(100, Math.max(5, Math.round(wholeSeconds / 60)));
+        const { skill, skills: baseSkills } = ensureLinkedSkill(state, task.skillId, task.sphereId);
+        const worlds = buildCrownWorlds(baseSkills, state.crownLayout);
+        const node = skill ? findCrownNode(worlds, skill.id) : undefined;
+        const unlockedSkill = skill && !skill.archived && !(node && crownPrerequisite(worlds, node.leaf, baseSkills)) ? skill : undefined;
+        const sourceId = `focus:${id}:${Date.now()}`;
+        const skills = unlockedSkill
+          ? baseSkills.map((item) => item.id === unlockedSkill.id ? applyXpToSkill(item, focusXp, `Фокус: ${task.title}`, date, sourceId) : item)
+          : baseSkills;
+
+        set((s) => ({
+          tasks: updatedTasks,
+          ...trackSkillProgress(s, skills),
+          profile: applyXpToProfile(s.profile, focusXp),
+        }));
+
+        const afterSkill = unlockedSkill ? get().skills.find((item) => item.id === unlockedSkill.id) : undefined;
+        const leveled = Boolean(unlockedSkill && afterSkill && afterSkill.level > unlockedSkill.level);
+        const profileLeveled = get().profile.level > state.profile.level;
+        get().showNotice(
+          leveled && afterSkill ? `${afterSkill.name} · уровень ${afterSkill.level}` : profileLeveled ? `Профиль · уровень ${get().profile.level}` : `+${focusXp} XP · ${unlockedSkill ? unlockedSkill.name : 'фокус-сессия'}`,
+          leveled || profileLeveled ? 'level' : 'xp',
+        );
       },
 
       scheduleTask: (id, date, startTime, placement = 'day', durationMinutes) => {
@@ -642,10 +726,17 @@ export const useApexStore = create<ApexState>()(
         const creditedSkill = state.skills.find((skill) => skill.history.some((entry) => entry.sourceId === sourceId));
         const creditedXp = creditedSkill?.history.find((entry) => entry.sourceId === sourceId)?.xpGained ?? 0;
         const prior = creditedSkill ? creditedXp : state.detachedSkillXp[sourceId] ?? 0;
-        const availableSkill = habit.skillId ? state.skills.find((skill) => skill.id === habit.skillId) : undefined;
-        const target = creditedSkill ?? availableSkill ?? state.skills.find((skill) => !skill.archived && skill.sphereId === habit.sphereId);
+        const resolved = !creditedSkill && mark
+          ? ensureLinkedSkill(state, habit.skillId, habit.sphereId)
+          : {
+              skill: creditedSkill
+                ?? (habit.skillId ? state.skills.find((skill) => skill.id === habit.skillId) : undefined)
+                ?? state.skills.find((skill) => !skill.archived && skill.sphereId === habit.sphereId),
+              skills: state.skills,
+            };
+        const target = resolved.skill;
         const next = mark && target ? getHabitReward(habit, mark) : 0;
-        const skills = state.skills.map((skill) => {
+        const skills = resolved.skills.map((skill) => {
           if (skill.id !== target?.id) return skill;
           const reset = creditedXp ? applyXpToSkill(skill, -creditedXp, habit.title, date, sourceId) : skill;
           return next ? applyXpToSkill(reset, next, mark === 'minimum' ? `Привычка: ${habit.title} · 2 минуты` : `Привычка: ${habit.title}`, date, sourceId) : reset;
@@ -714,8 +805,10 @@ export const useApexStore = create<ApexState>()(
       },
 
       resetToDemoData: () => {
-        const workspace = normalizeWorkspace({ ...createSeedData(), theme: get().theme, isDemo: true }, DATA_VERSION);
-        set({ ...workspace, activeFocusTaskId: null, habitFocusRequested: false, activeScreen: 'dashboard', skillLevelUps: [] });
+        void import('../data/seedData').then(({ createSeedData }) => {
+          const workspace = normalizeWorkspace({ ...createSeedData(), theme: get().theme, isDemo: true }, DATA_VERSION);
+          set({ ...workspace, activeFocusTaskId: null, habitFocusRequested: false, activeScreen: 'dashboard', skillLevelUps: [] });
+        });
       },
 
       clearAllData: () => {

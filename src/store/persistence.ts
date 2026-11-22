@@ -1,4 +1,4 @@
-import { createEmptySkills, createEnglishSkill, DEFAULT_SPHERES, ENGLISH_SPHERE } from '../data/seedData.ts';
+import { createEmptySkills, createEnglishSkill, DEFAULT_SPHERES, ENGLISH_SPHERE } from '../data/defaults.ts';
 import { CROWN_BRANCH_LIMIT, CROWN_WORLD_TEMPLATES, findCrownTemplate, getActiveCrownWorldTemplates, type CrownLayout } from '../data/crownTree.ts';
 import type { DailyCheckIn, DailyReflection, Habit, HabitPlan, HabitWindow, LifeSphere, Skill, TaskBlock, Theme, UserProfile, WeeklyReviewData } from '../types/apex.ts';
 import { ALL_DAYS, enforcePriorityCap, getTaskPlacement, habitPlanError, isDay, isEffort, MAX_ACTIVE_HABITS } from '../utils/behavior.ts';

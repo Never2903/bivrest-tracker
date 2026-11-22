@@ -9,5 +9,5 @@ export const art = {
 };
 
 export function Star({ className = '' }: { className?: string }) {
-  return <img className={`crown-star ${className}`} src={art.star} alt="" draggable={false} />;
+  return <img className={`crown-star ${className}`} src={art.star} alt="" draggable={false} decoding="async" />;
 }

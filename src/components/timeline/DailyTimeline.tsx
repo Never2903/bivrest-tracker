@@ -1,14 +1,72 @@
 import { useState } from 'react';
-import { CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight, Flag, Inbox, LayoutList, Pencil, Play, Plus } from 'lucide-react';
+import { CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight, Flag, Inbox, Layers, LayoutList, Pencil, Play, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
-import type { TaskBlock } from '../../types/apex';
-import { BACKLOG_REVIEW_AT, EFFORT_LABELS, getPlanningHistory, isInQueue, isIntentionalTask, sumFocusSeconds, formatFocus, findOpenSlot } from '../../utils/behavior';
-import { addDaysISO, formatDayWithWeekday, formatDurationRu, getCurrentWeekDays, getWeekdayShort, parseLocalDate } from '../../utils/date';
+import type { Effort, TaskBlock } from '../../types/apex';
+import { BACKLOG_REVIEW_AT, EFFORT_LABELS, findOpenSlot, getPlanningHistory, getTaskPlacement, isInQueue, isIntentionalTask, sumFocusSeconds, formatFocus, taskTimeError } from '../../utils/behavior';
+import { addDaysISO, formatDayWithWeekday, formatDurationRu, formatShortRuDate, getCurrentWeekDays, getWeekdayShort, parseLocalDate } from '../../utils/date';
 import { useToday } from '../../utils/useToday';
 import { AtlasHero } from '../layout/AtlasHero';
 import { CreateTaskModal } from './CreateTaskModal';
 import { TaskScheduleDialog } from './TaskScheduleDialog';
 import { TimelineGrid } from './TimelineGrid';
+
+const TEMPLATES_KEY = 'crown-day-templates';
+
+interface DayTemplateBlock {
+  title: string;
+  startTime?: string;
+  durationMinutes: number;
+  energy: Effort;
+  sphereId?: string;
+  sphereIndex?: number;
+}
+
+interface DayTemplate {
+  id: string;
+  name: string;
+  builtin?: boolean;
+  blocks: DayTemplateBlock[];
+}
+
+const DEFAULT_TEMPLATES: DayTemplate[] = [
+  {
+    id: 'builtin-deep',
+    name: 'Глубокий фокус',
+    builtin: true,
+    blocks: [
+      { title: 'Глубокая работа (блок 1)', startTime: '09:30', durationMinutes: 90, energy: 'high', sphereIndex: 0 },
+      { title: 'Разбор задач и сообщений', startTime: '11:30', durationMinutes: 45, energy: 'medium', sphereIndex: 0 },
+      { title: 'Движение и восстановление', startTime: '18:00', durationMinutes: 45, energy: 'low', sphereIndex: 1 },
+    ],
+  },
+  {
+    id: 'builtin-balanced',
+    name: 'Сбалансированный день',
+    builtin: true,
+    blocks: [
+      { title: 'Главный приоритет дня', startTime: '10:00', durationMinutes: 60, energy: 'high', sphereIndex: 0 },
+      { title: 'Обучение и чтение', startTime: '14:00', durationMinutes: 45, energy: 'medium', sphereIndex: 2 },
+      { title: 'Практика языка или хобби', startTime: '19:00', durationMinutes: 30, energy: 'low', sphereIndex: 4 },
+    ],
+  },
+];
+
+function readCustomTemplates(): DayTemplate[] {
+  try {
+    const raw = localStorage.getItem(TEMPLATES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as DayTemplate[]).filter((item) => item && typeof item.id === 'string' && typeof item.name === 'string' && Array.isArray(item.blocks)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCustomTemplates(templates: DayTemplate[]) {
+  try {
+    localStorage.setItem(TEMPLATES_KEY, JSON.stringify(templates));
+  } catch { /* Storage full or blocked. */ }
+}
 
 function orderTasks(first: TaskBlock, second: TaskBlock) {
   return (first.startTime ?? '24:00').localeCompare(second.startTime ?? '24:00');
@@ -20,6 +78,7 @@ export function DailyTimeline() {
   const spheres = useApexStore((state) => state.spheres);
   const reflections = useApexStore((state) => state.reflections);
   const schedule = useApexStore((state) => state.scheduleTask);
+  const addTask = useApexStore((state) => state.addTask);
   const notify = useApexStore((state) => state.showNotice);
   const [selectedDate, setDate] = useState<string | null>(null);
   const [view, setView] = useState<'day' | 'queue'>('day');
@@ -27,20 +86,100 @@ export function DailyTimeline() {
   const [defaultTime, setDefaultTime] = useState('');
   const [editing, setEditing] = useState<{ task: TaskBlock; startInPlan?: boolean } | null>(null);
   const [sphere, setSphere] = useState('');
+  const [customTemplates, setCustomTemplates] = useState<DayTemplate[]>(readCustomTemplates);
   const date = selectedDate ?? today;
   const day = tasks.filter((task) => isIntentionalTask(task, date)).sort(orderTasks);
   const queue = tasks.filter((task) => isInQueue(task, today));
   const queueItems = queue.filter((task) => !sphere || task.sphereId === sphere);
+  const overdueTasks = tasks.filter((task) => !task.isCompleted && getTaskPlacement(task) === 'day' && task.date < today);
   const history = getPlanningHistory(tasks, addDaysISO(today, -29), today, today);
   const todayFocus = sumFocusSeconds(tasks, new Set([date]));
   const plannedMinutes = day.reduce((sum, task) => sum + task.durationMinutes, 0);
   const locked = date < today || Boolean(reflections[date]);
   const markedDays = new Set(tasks.filter((task) => isIntentionalTask(task, task.date)).map((task) => task.date));
+  const templates = [...DEFAULT_TEMPLATES, ...customTemplates];
 
   function putOnDay(id: string, time: string) {
     const result = schedule(id, date, time);
     if (!result.ok) notify(result.error);
     else setView('day');
+  }
+
+  function changeDuration(id: string, durationMinutes: number) {
+    const target = tasks.find((item) => item.id === id);
+    if (!target) return;
+    const result = schedule(id, target.date, target.startTime, 'day', durationMinutes);
+    if (!result.ok) notify(result.error);
+  }
+
+  function rolloverOverdue() {
+    if (!overdueTasks.length || locked || date !== today) return;
+    let moved = 0;
+    for (const task of overdueTasks) {
+      const currentTasks = useApexStore.getState().tasks;
+      const slot = findOpenSlot(currentTasks, today, task.durationMinutes, 9 * 60);
+      const result = schedule(task.id, today, slot ?? undefined, 'day');
+      if (result.ok) moved += 1;
+    }
+    if (moved) notify(`Перенесено на сегодня: ${moved}`);
+  }
+
+  function applyTemplate(template: DayTemplate) {
+    if (locked || date < today) {
+      notify('Шаблон можно применить только к открытому дню.');
+      return;
+    }
+    let addedCount = 0;
+    for (const block of template.blocks) {
+      const currentTasks = useApexStore.getState().tasks;
+      const chosenSphere = spheres.find((item) => item.id === block.sphereId) ?? spheres[block.sphereIndex ?? 0] ?? spheres[0];
+      if (!chosenSphere) continue;
+      const preferredTime = block.startTime && !taskTimeError(currentTasks, date, block.startTime, block.durationMinutes)
+        ? block.startTime
+        : findOpenSlot(currentTasks, date, block.durationMinutes, 9 * 60) ?? undefined;
+      const result = addTask({
+        title: block.title,
+        sphereId: chosenSphere.id,
+        date,
+        startTime: preferredTime,
+        durationMinutes: block.durationMinutes,
+        energy: block.energy,
+        isBigThree: false,
+        placement: 'day',
+      });
+      if (result.ok) addedCount += 1;
+    }
+    if (addedCount) {
+      setView('day');
+      notify(`Шаблон «${template.name}»: добавлено ${addedCount}`);
+    } else {
+      notify('Не нашлось свободных слотов для шаблона.');
+    }
+  }
+
+  function saveDayAsTemplate() {
+    if (!day.length) return;
+    const created: DayTemplate = {
+      id: `tpl-${Date.now().toString(36)}`,
+      name: `День ${formatShortRuDate(date)} (${day.length})`,
+      blocks: day.map((task) => ({
+        title: task.title,
+        startTime: task.startTime,
+        durationMinutes: task.durationMinutes,
+        energy: task.energy ?? 'medium',
+        sphereId: task.sphereId,
+      })),
+    };
+    const next = [...customTemplates.slice(-5), created];
+    setCustomTemplates(next);
+    writeCustomTemplates(next);
+    notify(`Сохранено как шаблон «${created.name}»`);
+  }
+
+  function removeTemplate(id: string) {
+    const next = customTemplates.filter((item) => item.id !== id);
+    setCustomTemplates(next);
+    writeCustomTemplates(next);
   }
 
   function quickPlace(task: TaskBlock) {
@@ -51,7 +190,17 @@ export function DailyTimeline() {
     else setEditing({ task, startInPlan: true });
   }
 
-  const timeline = <TimelineGrid tasks={day} spheres={spheres} locked={locked} onMove={(task) => setEditing({ task })} onSchedule={putOnDay} onCreate={(time) => { setDefaultTime(time); setAdding(true); }} />;
+  const timeline = (
+    <TimelineGrid
+      tasks={day}
+      spheres={spheres}
+      locked={locked}
+      onMove={(task) => setEditing({ task })}
+      onSchedule={putOnDay}
+      onDurationChange={changeDuration}
+      onCreate={(time) => { setDefaultTime(time); setAdding(true); }}
+    />
+  );
 
   return (
     <div className="atlas-page">
@@ -82,6 +231,40 @@ export function DailyTimeline() {
           ))}
         </div>
       </section>
+
+      {date === today && !locked && overdueTasks.length > 0 && (
+        <section className="apex-card flex flex-wrap items-center justify-between gap-2 p-3 sm:px-4" role="status">
+          <p className="text-sm">Есть незавершённые задачи с прошлых дней: <strong>{overdueTasks.length}</strong></p>
+          <button type="button" className="action action-small action-primary" onClick={rolloverOverdue}>
+            <RotateCcw size={14} aria-hidden="true" /> Перенести на сегодня
+          </button>
+        </section>
+      )}
+
+      {!locked && (
+        <details className="disclosure apex-card px-4 sm:px-6">
+          <summary><span className="flex items-center gap-2 text-sm font-medium"><Layers size={15} className="brand-text" aria-hidden="true" /> Шаблоны дня</span><ChevronDown className="subtle" size={16} aria-hidden="true" /></summary>
+          <div className="flex flex-wrap items-center gap-2 pb-4 pt-1">
+            {templates.map((template) => (
+              <div key={template.id} className="inline-flex items-center gap-1">
+                <button type="button" className="action action-small" onClick={() => applyTemplate(template)}>
+                  <Plus size={13} aria-hidden="true" /> {template.name}
+                </button>
+                {!template.builtin && (
+                  <button type="button" className="action-icon action-quiet h-8 w-8" aria-label={`Удалить шаблон «${template.name}»`} onClick={() => removeTemplate(template.id)}>
+                    <Trash2 size={13} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            ))}
+            {day.length > 0 && (
+              <button type="button" className="action action-small action-quiet ml-auto" onClick={saveDayAsTemplate}>
+                Сохранить день как шаблон
+              </button>
+            )}
+          </div>
+        </details>
+      )}
 
       <div className="atlas-plan-grid" data-view={view}>
         {view === 'day' && timeline}

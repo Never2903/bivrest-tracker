@@ -8,7 +8,6 @@ import { useApexStore } from './store/useApexStore';
 import { useCloudStatus } from './sync/cloud';
 import type { ScreenId } from './types/apex';
 import { useTheme } from './utils/theme';
-import './components/skills/crown.css';
 
 const CrownTree = lazy(() => import('./components/skills/CrownTree').then(({ CrownTree }) => ({ default: CrownTree })));
 const HabitsEnergyTracker = lazy(() => import('./components/habits/HabitsEnergyTracker').then(({ HabitsEnergyTracker }) => ({ default: HabitsEnergyTracker })));
@@ -31,6 +30,13 @@ export const App: React.FC = () => {
   const { phase, scope, canEdit } = useCloudStatus();
   const [mapVisit, setMapVisit] = useState(0);
   const [paletteMounted, setPaletteMounted] = useState(isCommandPaletteOpen);
+  const [hasPendingFocusSession] = useState(() => {
+    try {
+      return Boolean(localStorage.getItem('crown-focus-session'));
+    } catch {
+      return false;
+    }
+  });
   useTheme(theme);
 
   useEffect(() => {
@@ -139,7 +145,7 @@ export const App: React.FC = () => {
         <Suspense fallback={null}>
           {paletteMounted && <CommandPalette />}
           {isSettingsOpen && <SettingsModal />}
-          {hasActiveFocusTask && <FocusTimerOverlay />}
+          {(hasActiveFocusTask || (canEdit && hasPendingFocusSession)) && <FocusTimerOverlay />}
           {isAssistantOpen && <AssistantDialog />}
         </Suspense>
         <Notice />
