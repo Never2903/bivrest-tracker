@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
-import { ArrowLeft, ChevronLeft, ChevronRight, Grid2X2, Pencil, Plus } from 'lucide-react';
+import { ArrowLeft, BookOpen, ChevronLeft, ChevronRight, Grid2X2, Pencil, Plus } from 'lucide-react';
 import {
   buildCrownWorlds, countCrownLeaves, CROWN_BRANCHES_PER_PAGE, CROWN_SKILLS_PER_PAGE, CROWN_WORLD_TEMPLATES, CROWN_XP, crownPrerequisite, findCrownNode, findCrownSkill, getCrownSkillSphere, skillCountLabel,
   type CrownBranch, type CrownLeaf, type CrownWorld, type WorldId,
@@ -22,6 +22,16 @@ import { SkillEditor } from './SkillEditor';
 import { crownTone, Star } from './CrownVisuals';
 import { useSkillLevelUp } from './SkillLevelUp';
 import './crown.css';
+
+const YGGDRASIL_LORE_KEY = 'crown-yggdrasil-lore-dismissed';
+
+function isYggdrasilLoreDismissed(): boolean {
+  try {
+    return window.localStorage.getItem(YGGDRASIL_LORE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 function getResponsiveLayout(width: number, height: number) {
   const narrow = width < 850;
@@ -48,6 +58,7 @@ export function CrownTree() {
   const [worldStatus, setWorldStatus] = useState('');
   const [feedback, setFeedback] = useState({ id: 0, text: '' });
   const [energyBurst, setEnergyBurst] = useState(0);
+  const [showLore, setShowLore] = useState(() => !isYggdrasilLoreDismissed());
   const shouldFocus = useRef(false);
   const today = useToday();
 
@@ -60,6 +71,7 @@ export function CrownTree() {
   const addCrownWorld = useApexStore((state) => state.addCrownWorld);
   const logPractice = useApexStore((state) => state.logSkillPractice);
   const openAssistant = useApexStore((state) => state.openAssistant);
+  const openGuide = useApexStore((state) => state.openGuide);
   const notify = useApexStore((state) => state.showNotice);
   const pendingCrownFocus = useApexStore((state) => state.pendingCrownFocus);
   const focusCrownNode = useApexStore((state) => state.focusCrownNode);
@@ -300,6 +312,13 @@ export function CrownTree() {
     notify('Навык удалён');
   }
 
+  function dismissLore() {
+    try {
+      window.localStorage.setItem(YGGDRASIL_LORE_KEY, '1');
+    } catch { /* Ignore storage errors in private mode. */ }
+    setShowLore(false);
+  }
+
   const skillSphere = world && leaf ? skill?.sphereId ?? getCrownSkillSphere(world, leaf, spheres) : undefined;
   const draft: SkillDraft | undefined = leaf && skillSphere ? {
     id: skill?.id ?? leaf.existingId ?? leaf.id, sphereId: skillSphere, name: skill?.name ?? leaf.title, description: leaf.description, icon: skill?.icon ?? 'Sparkles',
@@ -311,9 +330,26 @@ export function CrownTree() {
       <p className="sr-only" role="status">{worldStatus}</p>
       <main className="crown-main" id="workspace-content" tabIndex={-1}>
         {(view === 'overview' || view === 'world') && <div className="crown-library-shortcut crown-workspace-actions">
+          <button type="button" className="action action-small" aria-pressed={showLore} onClick={() => setShowLore((prev) => !prev)} aria-label="Легенда и устройство Иггдрасиля"><BookOpen size={15} aria-hidden="true" /><span>Легенда</span></button>
           <button type="button" className="action action-small" onClick={revealLibrary} aria-label="Мои навыки"><Grid2X2 size={15} aria-hidden="true" /><span>Мои навыки</span></button>
           {!branch && (!world || world.branches.length > 0) && <button type="button" className="action action-small action-violet" onClick={() => setEditor({ branchId: shownBranches[0]?.id })} aria-label="Добавить навык"><Plus size={16} aria-hidden="true" /><span>Навык</span></button>}
         </div>}
+        {showLore && (view === 'overview' || view === 'world') && (
+          <aside className="crown-lore-banner" aria-labelledby="yggdrasil-lore-title">
+            <div className="crown-lore-head">
+              <h2 id="yggdrasil-lore-title"><BookOpen size={16} aria-hidden="true" /> Древо Иггдрасиль · Как устроена крона навыков</h2>
+              <div className="crown-lore-actions">
+                <button type="button" className="action action-small" onClick={() => openGuide(2)}>Весь Кодекс</button>
+                <button type="button" className="action action-small action-quiet" onClick={dismissLore}>Понятно, скрыть</button>
+              </div>
+            </div>
+            <div className="crown-lore-grid">
+              <p><strong>9 миров Иггдрасиля:</strong> крупные сферы жизни. Выберите мир на карте, чтобы раскрыть его ветви, или добавьте новые миры через «+ Добавить мир».</p>
+              <p><strong>Ветви и листья:</strong> направления и отдельные навыки. Линия зависимости означает, что навык открывается после освоения предыдущей ступени.</p>
+              <p><strong>Гунгнир и опыт (XP):</strong> кнопка «+ Навык» создаёт свой узел на кроне; XP считает регулярное внимание, а любой навык можно отправить в «План» или Фокус.</p>
+            </div>
+          </aside>
+        )}
         {view === 'overview' && <CrownOverview compact={compactOverview} worlds={worlds} levelUp={overviewLevelUp} onWorld={revealWorld} onLibrary={revealLibrary}
           onAddWorld={availableWorlds.length ? () => setWorldPicker(true) : undefined} />}
         <AnimatePresence initial={false} mode="popLayout">

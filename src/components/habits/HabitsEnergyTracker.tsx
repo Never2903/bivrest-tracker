@@ -77,6 +77,7 @@ export function HabitsEnergyTracker() {
       setMode(hash === '#fetters' ? 'fetters' : 'gjallarhorn');
       setScene('dashboard');
     }
+    openLinkedMode();
     window.addEventListener('hashchange', openLinkedMode);
     return () => window.removeEventListener('hashchange', openLinkedMode);
   }, []);

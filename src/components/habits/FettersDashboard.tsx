@@ -1,15 +1,24 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, Coins, Flame, Hourglass, Link2, PauseCircle, Pencil, Plus, Shield, Trophy } from 'lucide-react';
+import { BookOpen, ChevronDown, Coins, Flame, Hourglass, Link2, PauseCircle, Pencil, Plus, Shield, Trophy } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
 import type { HabitChain, HabitChainDraft } from '../../types/apex';
 import { formatFocus } from '../../utils/behavior';
 import { formatLocalISO, formatShortRuDate } from '../../utils/date';
-import { getChainElapsed, getChainSavings, getLokiInsights, hasChainSpace, MAX_ACTIVE_CHAINS } from '../../utils/fetters';
+import { getChainElapsed, getChainSavings, getLokiInsights, hasChainSpace, MAX_ACTIVE_CHAINS, URGE_XP_REWARD } from '../../utils/fetters';
 import { numberRu } from '../../utils/progress';
 import { ChainFormDialog, FenrirMedallion, fettersArt, FettersCorners, FettersEmpty, GleipnirMilestones, SlipDialog } from './FettersVisuals';
 import { SigynBowlDialog } from './SigynBowlDialog';
 
 const countForm = new Intl.PluralRules('ru');
+const FETTERS_LORE_KEY = 'crown-fetters-lore-dismissed';
+
+function isFettersLoreDismissed(): boolean {
+  try {
+    return window.localStorage.getItem(FETTERS_LORE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 export function FettersDashboard() {
   const chains = useApexStore((state) => state.chains);
@@ -19,12 +28,14 @@ export function FettersDashboard() {
   const deleteChain = useApexStore((state) => state.deleteChain);
   const recordUrge = useApexStore((state) => state.recordUrgeResisted);
   const recordSlip = useApexStore((state) => state.recordChainSlip);
+  const openGuide = useApexStore((state) => state.openGuide);
 
   const [selectedId, setSelectedId] = useState<string>();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [bowlId, setBowlId] = useState<string>();
   const [slipId, setSlipId] = useState<string>();
   const [editing, setEditing] = useState<HabitChain | 'new' | null>(null);
+  const [showLore, setShowLore] = useState(() => !isFettersLoreDismissed());
 
   useEffect(() => {
     const refresh = () => setNowMs(Date.now());
@@ -63,9 +74,51 @@ export function FettersDashboard() {
     });
   }
 
+  function dismissLore() {
+    try {
+      window.localStorage.setItem(FETTERS_LORE_KEY, '1');
+    } catch { /* Ignore storage errors in private mode. */ }
+    setShowLore(false);
+  }
+
   return (
     <div className="ft-dashboard" id="fetters">
-      {!current || !elapsed || !savings ? <FettersEmpty onAdd={() => setEditing('new')} /> : (
+      {showLore && (
+        <aside className="ft-card ft-lore-scroll" aria-labelledby="fetters-lore-title">
+          <div className="ft-lore-head">
+            <h2 className="ft-lore-title" id="fetters-lore-title">
+              <BookOpen size={18} aria-hidden="true" /> Легенда об Оковах Фенрира, Глейпнире и Чаше Сигюн
+            </h2>
+            <div className="ft-lore-actions">
+              <button type="button" className="ft-tool-button" onClick={() => openGuide(4)}>
+                Открыть Кодекс
+              </button>
+              <button type="button" className="ft-tool-button" onClick={dismissLore}>
+                Понятно, скрыть
+              </button>
+            </div>
+          </div>
+          <div className="ft-lore-grid">
+            <div className="ft-lore-item">
+              <strong>Волк Фенрир и 6 нитей Глейпнира (1–90 дней)</strong>
+              <p>Железные цепи не удержали Фенрира — сработала лишь тонкая нить Глейпнир из шести редких вещей (от «Шума кошачьих шагов» на 1-й день до «Птичьей слюны» на 90-й). Каждый чистый день оплетает золотой круг на медальоне.</p>
+            </div>
+            <div className="ft-lore-item">
+              <strong>Чаша Сигюн и дыхание 4-4-4 на 2 минуты</strong>
+              <p>Сигюн держит чашу над ядом, не давая ему обжечь Локи. Пик дофаминового импульса длится 90–120 секунд — таймер «Тянет · Чаша Сигюн» помогает переждать волну дыханием и выполнить замену (+{URGE_XP_REWARD} XP).</p>
+            </div>
+            <div className="ft-lore-item">
+              <strong>Шёпот и уловки Локи</strong>
+              <p>Выбирая отговорку («один раз ничего не решит», «я устал»), вы фиксируете реальные триггеры. Журнал внизу показывает частые оправдания и самое уязвимое время суток.</p>
+            </div>
+            <div className="ft-lore-item">
+              <strong>Если Фенрир рванулся</strong>
+              <p>Кнопка фиксирует срыв честно и без стыда: текущий отсчёт обнулится, но ваш рекорд дней и весь накопленный опыт останутся с вами.</p>
+            </div>
+          </div>
+        </aside>
+      )}
+      {!current || !elapsed || !savings ? <FettersEmpty onAdd={() => setEditing('new')} showLore={showLore} onToggleLore={() => setShowLore((prev) => !prev)} /> : (
         <>
           <section className="ft-stage" aria-labelledby="fetters-title">
             <div className="ft-tool-row">
@@ -78,6 +131,9 @@ export function FettersDashboard() {
                 ))}
               </div>}
               <div className="ft-tools">
+                <button type="button" className="ft-tool-button" aria-pressed={showLore} onClick={() => setShowLore((prev) => !prev)}>
+                  <BookOpen size={14} aria-hidden="true" /> Легенда
+                </button>
                 <button type="button" className="ft-tool-button" onClick={() => setEditing(current)}
                   aria-label={'Настроить оковы · ' + current.title}>
                   <Pencil size={14} aria-hidden="true" /> Настроить

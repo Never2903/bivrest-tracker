@@ -17,6 +17,7 @@ const CommandPalette = lazy(() => import('./components/layout/CommandPalette').t
 const SettingsModal = lazy(() => import('./components/layout/SettingsModal').then(({ SettingsModal }) => ({ default: SettingsModal })));
 const FocusTimerOverlay = lazy(() => import('./components/timeline/FocusTimerOverlay').then(({ FocusTimerOverlay }) => ({ default: FocusTimerOverlay })));
 const AssistantDialog = lazy(() => import('./components/layout/AssistantDialog').then(({ AssistantDialog }) => ({ default: AssistantDialog })));
+const CrownGuideModal = lazy(() => import('./components/layout/CrownGuideModal').then(({ CrownGuideModal }) => ({ default: CrownGuideModal })));
 
 export const App: React.FC = () => {
   const activeScreen = useApexStore((s) => s.activeScreen);
@@ -24,6 +25,8 @@ export const App: React.FC = () => {
   const isCommandPaletteOpen = useApexStore((s) => s.isCommandPaletteOpen);
   const setCommandPaletteOpen = useApexStore((s) => s.setCommandPaletteOpen);
   const isSettingsOpen = useApexStore((s) => s.isSettingsOpen);
+  const isGuideOpen = useApexStore((s) => s.guideStep !== null);
+  const openGuide = useApexStore((s) => s.openGuide);
   const hasActiveFocusTask = useApexStore((s) => Boolean(s.activeFocusTaskId));
   const hasActiveRestSession = useApexStore((s) => Boolean(s.activeRestSession));
   const isAssistantOpen = useApexStore((s) => Boolean(s.assistant));
@@ -45,6 +48,13 @@ export const App: React.FC = () => {
   }, [isCommandPaletteOpen]);
 
   useEffect(() => {
+    if (!canEdit) return;
+    try {
+      if (localStorage.getItem('crown-codex-seen') !== '1') openGuide(0);
+    } catch { /* Ignore storage errors in restricted contexts. */ }
+  }, [canEdit, openGuide]);
+
+  useEffect(() => {
     function openLinkedScreen() {
       if (window.location.hash === '#gjallarhorn' || window.location.hash === '#fetters') setActiveScreen('habits');
       if (window.location.hash === '#bivrest-tracker') setActiveScreen('dashboard');
@@ -61,7 +71,7 @@ export const App: React.FC = () => {
   // Global keyboard shortcuts: Cmd/Ctrl + K (works on any layout via e.code === 'KeyK') and 1..5
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]')) return;
+      if (document.querySelector('dialog[open], [data-codex-tour]')) return;
       if ((e.metaKey || e.ctrlKey) && (e.code === 'KeyK' || e.key.toLowerCase() === 'k')) {
         e.preventDefault();
         setCommandPaletteOpen(!isCommandPaletteOpen);
@@ -148,6 +158,7 @@ export const App: React.FC = () => {
           {isSettingsOpen && <SettingsModal />}
           {(hasActiveFocusTask || hasActiveRestSession || (canEdit && hasPendingFocusSession)) && <FocusTimerOverlay />}
           {isAssistantOpen && <AssistantDialog />}
+          {isGuideOpen && <CrownGuideModal />}
         </Suspense>
         <Notice />
       </LazyMotion>

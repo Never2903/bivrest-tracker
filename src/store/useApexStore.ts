@@ -248,6 +248,7 @@ export interface ApexState extends WorkspaceData {
   habitFocusRequested: boolean;
   isCommandPaletteOpen: boolean;
   isSettingsOpen: boolean;
+  guideStep: number | null;
   assistant: { skill?: AssistantSkillContext; prompt?: string } | null;
   fimbulwinterPreview: boolean;
   notice: { id: string; text: string; kind: 'message' | 'xp' | 'level' } | null;
@@ -263,6 +264,8 @@ export interface ApexState extends WorkspaceData {
   focusCrownNode: (focus: CrownFocusTarget | null) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
+  openGuide: (step?: number) => void;
+  closeGuide: () => void;
   setFimbulwinterPreview: (active: boolean) => void;
   openAssistant: (skill?: AssistantSkillContext, prompt?: string) => void;
   closeAssistant: () => void;
@@ -330,6 +333,7 @@ export const useApexStore = create<ApexState>()(
       habitFocusRequested: false,
       isCommandPaletteOpen: false,
       isSettingsOpen: false,
+      guideStep: null,
       assistant: null,
       fimbulwinterPreview: false,
       notice: null,
@@ -344,6 +348,8 @@ export const useApexStore = create<ApexState>()(
       focusCrownNode: (focus) => set(focus ? { pendingCrownFocus: focus, activeScreen: 'skills', habitFocusRequested: false } : { pendingCrownFocus: null }),
       setCommandPaletteOpen: (open) => set({ isCommandPaletteOpen: open }),
       setSettingsOpen: (open) => set({ isSettingsOpen: open }),
+      openGuide: (step = 0) => set({ guideStep: Math.max(0, Math.min(7, Math.trunc(step))) }),
+      closeGuide: () => set({ guideStep: null }),
       setFimbulwinterPreview: (active) => set({ fimbulwinterPreview: active }),
       openAssistant: (skill, prompt) => set({ assistant: { skill, prompt } }),
       closeAssistant: () => set({ assistant: null }),

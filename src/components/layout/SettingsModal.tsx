@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Check, ChevronDown, Download, Monitor, Plus, Upload } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, Download, Monitor, Plus, Upload } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
 import { useCloudStatus } from '../../sync/cloud';
 import type { Theme } from '../../types/apex';
@@ -28,6 +28,7 @@ function Settings({ onClose }: { onClose: () => void }) {
   const profileName = useApexStore((state) => state.profile.name);
   const renameProfile = useApexStore((state) => state.renameProfile);
   const setTheme = useApexStore((state) => state.setTheme);
+  const openGuide = useApexStore((state) => state.openGuide);
   const fimbulwinterPreview = useApexStore((state) => state.fimbulwinterPreview);
   const setFimbulwinterPreview = useApexStore((state) => state.setFimbulwinterPreview);
   const navigate = useApexStore((state) => state.setActiveScreen);
@@ -122,6 +123,22 @@ function Settings({ onClose }: { onClose: () => void }) {
             </button>
           </div>
         </section>
+        <div className="inset flex flex-wrap items-center justify-between gap-3 p-3">
+          <div className="min-w-0 flex-1">
+            <p className="row-title">Кодекс Кроны</p>
+            <p className="secondary text-xs">Гайд по интерфейсу, Древу Иггдрасиль и легендам Оков Фенрира.</p>
+          </div>
+          <button
+            type="button"
+            className="action action-small"
+            onClick={() => {
+              openGuide(0);
+              onClose();
+            }}
+          >
+            <BookOpen size={15} aria-hidden="true" /> Открыть гайд и легенды
+          </button>
+        </div>
         <div className="inset flex flex-wrap items-center justify-between gap-3 p-3">
           <div className="min-w-0 flex-1">
             <p className="row-title">Фимбульвинтер</p>

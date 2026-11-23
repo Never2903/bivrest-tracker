@@ -1,4 +1,4 @@
-import { Search, Settings2 } from 'lucide-react';
+import { BookOpen, Search, Settings2 } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
 import type { ScreenId } from '../../types/apex';
 import { Star } from '../skills/crownArt';
@@ -14,6 +14,7 @@ export function CrownHeader({ active, onNavigate }: CrownHeaderProps) {
   const openCommands = useApexStore((state) => state.setCommandPaletteOpen);
   const openSettings = useApexStore((state) => state.setSettingsOpen);
   const openAssistant = useApexStore((state) => state.openAssistant);
+  const openGuide = useApexStore((state) => state.openGuide);
   const demo = useApexStore((state) => state.isDemo);
 
   return (
@@ -34,6 +35,9 @@ export function CrownHeader({ active, onNavigate }: CrownHeaderProps) {
         </nav>
         <div className="atlas-header-actions">
           {demo && <span className="atlas-demo badge" title="Демонстрационные данные">Демо</span>}
+          <button type="button" className="atlas-guide action" aria-label="Кодекс Кроны — гайд и легенды" title="Кодекс Кроны · гайд по интерфейсу и легендам" onClick={() => openGuide(0)}>
+            <BookOpen size={16} aria-hidden="true" /><span>Гайд</span>
+          </button>
           <button type="button" className="atlas-assistant action action-violet" aria-label="Источник Мимира — ИИ-помощник" title="Источник Мимира · ИИ-помощник" onClick={() => openAssistant()}>
             <MimirWellSigil size={17} /><span>ИИ</span>
           </button>

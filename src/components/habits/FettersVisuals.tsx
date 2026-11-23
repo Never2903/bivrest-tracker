@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type FormEvent } from 'react';
-import { Check, ShieldAlert, Trash2 } from 'lucide-react';
+import { BookOpen, Check, ShieldAlert, Trash2 } from 'lucide-react';
 import type { HabitChain, HabitChainDraft, LifeSphere, Skill } from '../../types/apex';
 import { GLEIPNIR_STRANDS, hasChainSpace, MAX_ACTIVE_CHAINS, SLIP_TRIGGERS } from '../../utils/fetters';
 import { Dialog } from '../ui/Dialog';
@@ -314,16 +314,27 @@ export function ChainFormDialog({
   );
 }
 
-export function FettersEmpty({ onAdd }: { onAdd: () => void }) {
+export function FettersEmpty({ onAdd, showLore, onToggleLore }: {
+  onAdd: () => void;
+  showLore?: boolean;
+  onToggleLore?: () => void;
+}) {
   return (
     <section className="ft-stage ft-stage-empty">
       <img className="ft-empty-medallion" src={fettersArt + 'fenrir.webp'} alt="" width="700" height="700" />
       <div className="ft-empty-copy">
         <h1 data-gj-heading tabIndex={-1}>Оковы Фенрира</h1>
         <p>Выберите привычку, которую хотите сдерживать, и придумайте простое действие на замену.</p>
-        <button type="button" className="ft-ornate-button ft-button-gold" onClick={onAdd}>
-          <FettersCorners /> Сковать первые оковы
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="ft-ornate-button ft-button-gold" onClick={onAdd}>
+            <FettersCorners /> Сковать первые оковы
+          </button>
+          {onToggleLore && (
+            <button type="button" className="ft-tool-button" aria-pressed={showLore} onClick={onToggleLore}>
+              <BookOpen size={14} aria-hidden="true" /> Легенда
+            </button>
+          )}
+        </div>
       </div>
     </section>
   );

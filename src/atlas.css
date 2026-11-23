@@ -97,7 +97,7 @@
 .atlas-header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .atlas-header-actions :is(.action, .action-icon) { background-color: transparent; border-color: var(--line); color: var(--muted); }
 .atlas-header-actions .action-icon { flex-basis: 42px; width: 42px; min-height: 42px; height: 42px; }
-.atlas-header-actions .atlas-command { min-height: 42px; gap: 7px; padding: 7px 10px; }
+.atlas-header-actions :is(.atlas-command, .atlas-guide) { min-height: 42px; gap: 7px; padding: 7px 10px; }
 .atlas-header-actions .atlas-assistant { min-height: 42px; color: var(--atlas-gold); background: var(--brand-fill); border-color: color-mix(in srgb, var(--brand) 34%, var(--line)); }
 .atlas-command kbd { color: var(--subtle); font: 550 10px/1.2 var(--display-font); white-space: nowrap; }
 
@@ -239,8 +239,8 @@
 }
 
 @media (max-width: 980px) {
-  .atlas-demo.badge, .atlas-command kbd, .atlas-assistant span { display: none; }
-  .atlas-header-actions :is(.atlas-command, .atlas-assistant) { width: 42px; padding-inline: 0; }
+  .atlas-demo.badge, .atlas-command kbd, .atlas-assistant span, .atlas-guide span { display: none; }
+  .atlas-header-actions :is(.atlas-command, .atlas-assistant, .atlas-guide) { width: 42px; padding-inline: 0; }
 }
 
 @media (max-width: 719px) {

@@ -1,5 +1,5 @@
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { ArrowUpRight, CheckSquare, Flame, GitBranch, Play, Plus, Search, Settings2, Wind } from 'lucide-react';
+import { ArrowUpRight, BookOpen, CheckSquare, Flame, GitBranch, Play, Plus, Search, Settings2, Wind } from 'lucide-react';
 import { buildCrownWorlds } from '../../data/crownTree';
 import { useApexStore } from '../../store/useApexStore';
 import { CreateTaskModal } from '../timeline/CreateTaskModal';
@@ -34,6 +34,7 @@ function CommandSearch({ onClose, onCreate }: { onClose: () => void; onCreate: (
   const navigate = useApexStore((state) => state.setActiveScreen);
   const openSettings = useApexStore((state) => state.setSettingsOpen);
   const openAssistant = useApexStore((state) => state.openAssistant);
+  const openGuide = useApexStore((state) => state.openGuide);
   const setActiveFocusTask = useApexStore((state) => state.setActiveFocusTask);
   const openRestTimer = useApexStore((state) => state.openRestTimer);
   const focusCrownNode = useApexStore((state) => state.focusCrownNode);
@@ -56,6 +57,7 @@ function CommandSearch({ onClose, onCreate }: { onClose: () => void; onCreate: (
       { key: 'add', icon: Plus, label: 'Новая задача', search: 'Новая задача создать блок', hint: trimmed ? 'Действие' : '', action: onCreate },
       { key: 'rest-nsdr', icon: Wind, label: 'Отдых и NSDR', subtitle: 'Восстановление и дыхание · 2–20 мин', search: 'отдых перерыв nsdr сон дыхание вздох перезагрузка таймер помодоро', hint: trimmed ? 'Действие' : '', action: () => { onClose(); openRestTimer('nsdr', 10); } },
       { key: 'assistant', icon: MimirWellSigil, label: 'ИИ-помощник', subtitle: 'Источник Мимира · советник атласа', search: 'ИИ-помощник мимир источник советник чат gpt', hint: trimmed ? 'Действие' : '', action: () => { onClose(); openAssistant(); } },
+      { key: 'guide', icon: BookOpen, label: 'Кодекс Кроны и легенды', subtitle: 'Гайд по интерфейсу, Иггдрасилю и Оковам', search: 'кодекс гайд руководство обучение легенда фенрир глейпнир иггдрасиль', hint: trimmed ? 'Действие' : '', action: () => { onClose(); openGuide(0); } },
       { key: 'settings', icon: Settings2, label: 'Настройки', search: 'Настройки тема облако бэкап', hint: trimmed ? 'Действие' : '', action: () => { onClose(); openSettings(true); } },
     ];
 
@@ -102,7 +104,7 @@ function CommandSearch({ onClose, onCreate }: { onClose: () => void; onCreate: (
       }));
 
     return [...matchedBase, ...matchedTasks, ...matchedSkills, ...matchedHabits].slice(0, 10);
-  }, [focusCrownNode, habits, navigate, onClose, onCreate, openAssistant, openRestTimer, openSettings, setActiveFocusTask, tasks, trimmed, worlds]);
+  }, [focusCrownNode, habits, navigate, onClose, onCreate, openAssistant, openGuide, openRestTimer, openSettings, setActiveFocusTask, tasks, trimmed, worlds]);
 
   const activeIndex = Math.min(selected, Math.max(0, actions.length - 1));
 
