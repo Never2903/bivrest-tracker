@@ -232,36 +232,6 @@
 .atlas-timer-clock { color: var(--text); font-size: clamp(2.4rem, 10vw, 3.3rem); font-weight: 540; line-height: 1; letter-spacing: -.08em; font-variant-numeric: tabular-nums; }
 .atlas-timer-face svg { margin-bottom: 6px; color: var(--brand); }
 
-.surface-dialog.assistant-drawer { overflow: hidden; }
-.assistant-drawer .dialog-body { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.assistant-drawer .dialog-header { flex-shrink: 0; margin-bottom: 12px; }
-.assistant-shell { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 11px; }
-.assistant-stream { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: 10px; padding: 2px 4px 5px 1px; }
-.assistant-stream:focus-visible { outline: 1px solid var(--focus); outline-offset: 1px; }
-.assistant-connection { padding: 14px; }
-.assistant-link { color: var(--brand); text-decoration: underline; text-underline-offset: 2px; }
-.assistant-providers { display: flex; flex-wrap: wrap; gap: 6px; }
-.assistant-providers .action { flex: 1 0 auto; justify-content: center; }
-.assistant-providers .action[aria-pressed='true'] { border-color: var(--brand); color: var(--brand); background: var(--brand-fill); }
-.assistant-connection-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.assistant-account { flex-basis: 100%; overflow-wrap: anywhere; }
-.assistant-context { display: flex; align-items: center; gap: 9px; min-height: 40px; color: var(--text); font-size: 13px; }
-.assistant-context input { width: 16px; height: 16px; flex-shrink: 0; accent-color: var(--brand); }
-.assistant-facts { display: grid; gap: 5px; padding-bottom: 9px; }
-.assistant-facts div { display: grid; grid-template-columns: minmax(85px, 1fr) minmax(0, 1.6fr); gap: 8px; }
-.assistant-facts dt { color: var(--muted); }
-.assistant-facts dd { overflow-wrap: anywhere; }
-.assistant-suggestions { display: grid; justify-items: start; gap: 6px; }
-.assistant-suggestions .action { text-align: left; }
-.assistant-log { display: grid; justify-items: start; gap: 9px; padding-block: 2px; }
-.assistant-message { width: fit-content; max-width: 100%; padding: 11px 13px; }
-.assistant-message[data-role='user'] { justify-self: end; background: var(--brand-fill); max-width: 87%; }
-.assistant-copy { margin-top: 4px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
-.assistant-compose { flex-shrink: 0; }
-.assistant-compose textarea.control { min-height: 64px; max-height: 22dvh; }
-.assistant-privacy { display: flex; align-items: flex-start; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
-.assistant-privacy svg { flex-shrink: 0; margin-top: 2px; color: var(--brand); }
-
 @media (min-width: 940px) {
   .atlas-plan-grid { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
   .atlas-plan-grid[data-view='queue'] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
@@ -304,12 +274,13 @@
   .atlas-route-title { font-size: 16px; }
   .atlas-closing { background-size: 88px auto, auto; }
   .atlas-week-metrics dt { min-height: 2.9em; }
-  .surface-dialog.assistant-drawer { max-width: 100%; }
-  .assistant-drawer .dialog-body { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
   .atlas-week button { min-height: 55px; }
   .atlas-week button time { font-size: 15px; }
   .timeline-slot { grid-template-columns: 2.7rem minmax(0, 1fr); gap: 4px; }
   .timeline-board { max-height: 23rem; }
+}
+
+@media (max-width: 479px) {
 }
 
 @media (max-width: 420px) {

@@ -7,8 +7,15 @@ export function openAiMiddleware(options?: {
   geminiModel?: string;
   openRouterApiKey?: string;
   openRouterModel?: string;
+  nvidiaApiKey?: string;
+  nvidiaModel?: string;
+  nvidiaBaseUrl?: string;
   syntxApiKey?: string;
   syntxModel?: string;
   syntxBaseUrl?: string;
+  customApiKey?: string;
+  customModel?: string;
+  customBaseUrl?: string;
   root?: string;
+  fetchImpl?: typeof fetch;
 }): Connect.NextHandleFunction;

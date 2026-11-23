@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
-import { BatteryCharging, ChevronDown, Leaf, Pause, Pencil } from 'lucide-react';
+import { BatteryCharging, ChevronDown, Leaf, Pause, Pencil, Shield } from 'lucide-react';
 import { buildCrownWorlds, findCrownNode } from '../../data/crownTree';
 import { useApexStore } from '../../store/useApexStore';
 import type { Habit, HabitMark, HabitPlan } from '../../types/apex';
@@ -9,12 +9,14 @@ import { formatShortRuDate, getLastNDays } from '../../utils/date';
 import { getHabitSessionTarget, readHabitSession, startHabitSession, toggleHabitSession, writeHabitSession, type HabitSession } from '../../utils/habitSession';
 import { useToday } from '../../utils/useToday';
 import { ConsistencyPanel } from './ConsistencyPanel';
+import { FettersDashboard } from './FettersDashboard';
 import { GjallarhornDashboard } from './GjallarhornDashboard';
 import { GJ_EASE } from './GjallarhornVisuals';
 import { HabitForm } from './HabitForm';
 import { HabitCompletion, HabitRun, type CompletedHabit } from './HabitRun';
 import { EnergyChart, HabitHeatmap } from './ResourceCharts';
 import './gjallarhorn.css';
+import './fetters.css';
 
 type PlannedHabit = Habit & { plan: HabitPlan };
 type Scene = 'dashboard' | 'session' | 'completion';
@@ -31,6 +33,7 @@ export function HabitsEnergyTracker() {
   const habitFocusRequested = useApexStore((state) => state.habitFocusRequested);
   const notify = useApexStore((state) => state.showNotice);
   const [editing, setEditing] = useState<Habit | 'new' | null>(null);
+  const [mode, setMode] = useState<'gjallarhorn' | 'fetters'>(() => (window.location.hash === '#fetters' ? 'fetters' : 'gjallarhorn'));
   const [selectedDay, setSelectedDay] = useState<string>();
   const [selectedHabit, setSelectedHabit] = useState<string>();
   const [initial] = useState(() => {
@@ -66,6 +69,17 @@ export function HabitsEnergyTracker() {
   useEffect(() => {
     if (initial.open) writeHabitSession(initial.session);
   }, [initial]);
+
+  useEffect(() => {
+    function openLinkedMode() {
+      const { hash } = window.location;
+      if (hash !== '#fetters' && hash !== '#gjallarhorn') return;
+      setMode(hash === '#fetters' ? 'fetters' : 'gjallarhorn');
+      setScene('dashboard');
+    }
+    window.addEventListener('hashchange', openLinkedMode);
+    return () => window.removeEventListener('hashchange', openLinkedMode);
+  }, []);
 
   useEffect(() => {
     if (!session || runHabit) return;
@@ -138,9 +152,31 @@ export function HabitsEnergyTracker() {
     setEditing(habit);
   }
 
-  return <div ref={page} className="gj-page" id="gjallarhorn" data-view={view}>
+  return <div ref={page} className="gj-page" id="gjallarhorn" data-view={view} data-mode={mode}>
+    {view === 'dashboard' && (
+      <div className="gj-mode-switch">
+        <div className="gj-mode-tabs" role="group" aria-label="Раздел привычек">
+          <button
+            type="button"
+            data-mode="gjallarhorn"
+            aria-pressed={mode === 'gjallarhorn'}
+            onClick={() => setMode('gjallarhorn')}
+          >
+            <Leaf size={15} aria-hidden="true" /> Гьяллархорн
+          </button>
+          <button
+            type="button"
+            data-mode="fetters"
+            aria-pressed={mode === 'fetters'}
+            onClick={() => setMode('fetters')}
+          >
+            <Shield size={15} aria-hidden="true" /> Оковы
+          </button>
+        </div>
+      </div>
+    )}
     <AnimatePresence mode="wait" initial={false}>
-      <m.div key={view} className="gj-scene"
+      <m.div key={view === 'dashboard' ? `${view}-${mode}` : view} className="gj-scene"
         variants={{ enter: { opacity: 0, y: 8, pointerEvents: 'none' }, shown: { opacity: 1, y: 0, pointerEvents: 'auto' }, leave: { opacity: 0, y: -5, pointerEvents: 'none' } }}
         initial={reduced ? false : 'enter'} animate="shown" exit="leave" transition={{ duration: reduced ? 0 : .24, ease: GJ_EASE }}
         onAnimationComplete={(value) => {
@@ -153,11 +189,13 @@ export function HabitsEnergyTracker() {
           onMinimum={() => changeSession(startHabitSession(runHabit.id, session.date, 'minimum', runHabit.plan.expectedMinutes, Date.now()))}
           onFinish={finish} onCancel={() => { changeSession(null); openScene('dashboard'); }} />
           : view === 'completion' && completion ? <HabitCompletion completion={completion} onBack={() => { setCompletion(undefined); openScene('dashboard'); }} onUndo={undo} />
-            : <GjallarhornDashboard today={today} day={day} habits={habits} dayHabits={dayHabits} next={next} focus={focus}
-              skill={skill} skillGroup={skillGroup} icon={sphere?.icon} closed={Boolean(reflections[day])} pendingTitle={runHabit?.title}
-              onSelectDay={chooseDay} onSelectHabit={setSelectedHabit} onStart={begin} onResume={() => openScene('session')} onEdit={edit}>
-              <HabitSupport today={today} habits={habits} onEdit={edit} />
-            </GjallarhornDashboard>}
+            : mode === 'fetters'
+              ? <FettersDashboard />
+              : <GjallarhornDashboard today={today} day={day} habits={habits} dayHabits={dayHabits} next={next} focus={focus}
+                skill={skill} skillGroup={skillGroup} icon={sphere?.icon} closed={Boolean(reflections[day])} pendingTitle={runHabit?.title}
+                onSelectDay={chooseDay} onSelectHabit={setSelectedHabit} onStart={begin} onResume={() => openScene('session')} onEdit={edit}>
+                <HabitSupport today={today} habits={habits} onEdit={edit} />
+              </GjallarhornDashboard>}
       </m.div>
     </AnimatePresence>
     {editing && <HabitForm habit={editing === 'new' ? undefined : editing} onClose={() => {

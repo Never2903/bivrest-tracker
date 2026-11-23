@@ -2,8 +2,12 @@ import { createHash } from 'node:crypto';
 import { EncryptJWT, jwtDecrypt } from 'jose';
 import {
   conversationInput,
+  defaultCustomBaseUrl,
+  defaultCustomModel,
   defaultGeminiModel,
   defaultModel,
+  defaultNvidiaBaseUrl,
+  defaultNvidiaModel,
   defaultOpenRouterModel,
   defaultSyntxBaseUrl,
   defaultSyntxModel,
@@ -22,6 +26,12 @@ const endpoint = '/api/assistant';
 const byokCookieName = 'crown_byok';
 const sessionSeconds = 8 * 60 * 60;
 const defaultDailyLimit = 40;
+const gatewayConfigKeys = {
+  openrouter: { modelKey: 'openRouterModel' },
+  nvidia: { modelKey: 'nvidiaModel', urlKey: 'nvidiaBaseUrl', exampleUrl: defaultNvidiaBaseUrl },
+  syntx: { modelKey: 'syntxModel', urlKey: 'syntxBaseUrl', exampleUrl: defaultSyntxBaseUrl },
+  custom: { modelKey: 'customModel', urlKey: 'customBaseUrl', exampleUrl: defaultCustomBaseUrl },
+};
 
 function headerValue(headers, name) {
   const value = headers?.[name] ?? headers?.[name.toLowerCase()];
@@ -102,13 +112,15 @@ async function readByokSession(request, cookieKey, userId) {
     const config = {};
     if (payload.config && typeof payload.config === 'object') {
       const geminiModel = normalizeModel(payload.config.geminiModel, 'gemini', '');
-      const openRouterModel = normalizeFreeModel(payload.config.openRouterModel, '');
-      const syntxModel = normalizeFreeModel(payload.config.syntxModel, '');
-      const syntxBaseUrl = normalizeBaseUrl(payload.config.syntxBaseUrl);
       if (geminiModel) config.geminiModel = geminiModel;
-      if (openRouterModel) config.openRouterModel = openRouterModel;
-      if (syntxModel) config.syntxModel = syntxModel;
-      if (syntxBaseUrl) config.syntxBaseUrl = syntxBaseUrl;
+      for (const { modelKey, urlKey } of Object.values(gatewayConfigKeys)) {
+        const gatewayModel = normalizeFreeModel(payload.config[modelKey], '');
+        if (gatewayModel) config[modelKey] = gatewayModel;
+        if (urlKey) {
+          const gatewayUrl = normalizeBaseUrl(payload.config[urlKey]);
+          if (gatewayUrl) config[urlKey] = gatewayUrl;
+        }
+      }
     }
     return { keys, config };
   } catch {
@@ -128,9 +140,11 @@ async function writeByokCookie(response, cookieKey, userId, sessionData, secure)
   }
   const cleanConfig = {};
   if (cleanKeys.gemini && sessionData.config.geminiModel) cleanConfig.geminiModel = sessionData.config.geminiModel;
-  if (cleanKeys.openrouter && sessionData.config.openRouterModel) cleanConfig.openRouterModel = sessionData.config.openRouterModel;
-  if (cleanKeys.syntx && sessionData.config.syntxModel) cleanConfig.syntxModel = sessionData.config.syntxModel;
-  if (cleanKeys.syntx && sessionData.config.syntxBaseUrl) cleanConfig.syntxBaseUrl = sessionData.config.syntxBaseUrl;
+  for (const [provider, { modelKey, urlKey }] of Object.entries(gatewayConfigKeys)) {
+    if (!cleanKeys[provider]) continue;
+    if (sessionData.config[modelKey]) cleanConfig[modelKey] = sessionData.config[modelKey];
+    if (urlKey && sessionData.config[urlKey]) cleanConfig[urlKey] = sessionData.config[urlKey];
+  }
 
   const payload = Object.keys(cleanConfig).length ? { keys: cleanKeys, config: cleanConfig } : { keys: cleanKeys };
   const token = await new EncryptJWT(payload)
@@ -150,14 +164,20 @@ export function createVercelAssistantHandler(options = {}) {
     openai: validKey(options.apiKey ?? env.CROWN_OPENAI_API_KEY, 'openai'),
     gemini: validKey(options.geminiApiKey ?? env.CROWN_GEMINI_API_KEY, 'gemini'),
     openrouter: validKey(options.openRouterApiKey ?? env.CROWN_OPENROUTER_API_KEY, 'openrouter'),
+    nvidia: validKey(options.nvidiaApiKey ?? env.CROWN_NVIDIA_API_KEY, 'nvidia'),
     syntx: validKey(options.syntxApiKey ?? env.CROWN_SYNTX_API_KEY, 'syntx'),
+    custom: validKey(options.customApiKey ?? env.CROWN_CUSTOM_API_KEY, 'custom'),
   };
   const rawGeminiModel = options.geminiModel ?? env.CROWN_GEMINI_MODEL;
   const model = normalizeModel(options.model ?? env.CROWN_OPENAI_MODEL, 'gpt', defaultModel);
   const geminiModel = normalizeModel(rawGeminiModel, 'gemini', defaultGeminiModel);
   const openRouterModel = normalizeFreeModel(options.openRouterModel ?? env.CROWN_OPENROUTER_MODEL, defaultOpenRouterModel);
+  const nvidiaModel = normalizeFreeModel(options.nvidiaModel ?? env.CROWN_NVIDIA_MODEL, defaultNvidiaModel);
+  const nvidiaBaseUrl = normalizeBaseUrl(options.nvidiaBaseUrl ?? env.CROWN_NVIDIA_BASE_URL, defaultNvidiaBaseUrl) ?? defaultNvidiaBaseUrl;
   const syntxModel = normalizeFreeModel(options.syntxModel ?? env.CROWN_SYNTX_MODEL, defaultSyntxModel);
   const syntxBaseUrl = normalizeBaseUrl(options.syntxBaseUrl ?? env.CROWN_SYNTX_BASE_URL, defaultSyntxBaseUrl) ?? defaultSyntxBaseUrl;
+  const customModel = normalizeFreeModel(options.customModel ?? env.CROWN_CUSTOM_MODEL, defaultCustomModel);
+  const customBaseUrl = normalizeBaseUrl(options.customBaseUrl ?? env.CROWN_CUSTOM_BASE_URL, defaultCustomBaseUrl) ?? defaultCustomBaseUrl;
   const allowedEmails = parseList(options.allowedEmails ?? env.CROWN_AI_ALLOWED_EMAILS, true);
   const allowedUsers = parseList(options.allowedUsers ?? env.CROWN_AI_ALLOWED_USERS, false);
   const dailyLimit = parseDailyLimit(options.dailyLimit ?? env.CROWN_AI_DAILY_LIMIT);
@@ -270,9 +290,13 @@ export function createVercelAssistantHandler(options = {}) {
     const activeModels = () => ({
       gemini: byokSession.config.geminiModel ?? geminiModel,
       openrouter: byokSession.config.openRouterModel ?? openRouterModel,
+      nvidia: byokSession.config.nvidiaModel ?? nvidiaModel,
       syntx: byokSession.config.syntxModel ?? syntxModel,
+      custom: byokSession.config.customModel ?? customModel,
     });
+    const activeNvidiaBaseUrl = () => byokSession.config.nvidiaBaseUrl ?? nvidiaBaseUrl;
     const activeSyntxBaseUrl = () => byokSession.config.syntxBaseUrl ?? syntxBaseUrl;
+    const activeCustomBaseUrl = () => byokSession.config.customBaseUrl ?? customBaseUrl;
 
     const buildStatus = (quota) => {
       const keyMode = (provider) => (byokSession.keys[provider] ? 'session' : allowlisted && configured[provider] ? 'environment' : 'none');
@@ -281,11 +305,15 @@ export function createVercelAssistantHandler(options = {}) {
         openai: keyMode('openai'),
         gemini: keyMode('gemini'),
         openrouter: keyMode('openrouter'),
+        nvidia: keyMode('nvidia'),
         syntx: keyMode('syntx'),
+        custom: keyMode('custom'),
         chatgpt: 'unsupported',
         byokEnabled: Boolean(cookieKey),
         models: activeModels(),
+        nvidiaBaseUrl: activeNvidiaBaseUrl(),
         syntxBaseUrl: activeSyntxBaseUrl(),
+        customBaseUrl: activeCustomBaseUrl(),
         ...(quota ? { quota } : {}),
       };
     };
@@ -297,14 +325,14 @@ export function createVercelAssistantHandler(options = {}) {
       if (!keyProviders.includes(provider)) {
         return reply(response, 400, { error: 'Неизвестный поставщик.' });
       }
+      const gatewayMeta = gatewayConfigKeys[provider];
       if (request.method === 'DELETE') {
         if (cookieKey) {
           delete byokSession.keys[provider];
           if (provider === 'gemini') delete byokSession.config.geminiModel;
-          if (provider === 'openrouter') delete byokSession.config.openRouterModel;
-          if (provider === 'syntx') {
-            delete byokSession.config.syntxModel;
-            delete byokSession.config.syntxBaseUrl;
+          else if (gatewayMeta) {
+            delete byokSession.config[gatewayMeta.modelKey];
+            if (gatewayMeta.urlKey) delete byokSession.config[gatewayMeta.urlKey];
           }
           await writeByokCookie(response, cookieKey, user.id, byokSession, secure);
         }
@@ -323,10 +351,10 @@ export function createVercelAssistantHandler(options = {}) {
       }
 
       let parsedBaseUrl;
-      if (provider === 'syntx' && typeof body?.baseUrl === 'string' && body.baseUrl.trim()) {
+      if (gatewayMeta?.urlKey && typeof body?.baseUrl === 'string' && body.baseUrl.trim()) {
         parsedBaseUrl = normalizeBaseUrl(body.baseUrl);
         if (!parsedBaseUrl) {
-          return reply(response, 400, { error: 'Укажите корректный HTTPS-адрес Base URL (например, https://api.syntx.ai/v1). Локальные и IP-адреса не поддерживаются.' });
+          return reply(response, 400, { error: `Укажите корректный HTTPS-адрес Base URL (например, ${gatewayMeta.exampleUrl}). Локальные и IP-адреса не поддерживаются.` });
         }
       }
 
@@ -334,8 +362,8 @@ export function createVercelAssistantHandler(options = {}) {
       if (typeof body?.model === 'string' && body.model.trim()) {
         if (provider === 'gemini') {
           chosenModel = normalizeModel(body.model, 'gemini', '');
-          if (!chosenModel) return reply(response, 400, { error: 'Укажите корректное имя модели Gemini (например, gemini-3.8-flash или gemini-2.5-flash).' });
-        } else if (provider === 'openrouter' || provider === 'syntx') {
+          if (!chosenModel) return reply(response, 400, { error: 'Укажите корректное имя модели Gemini (например, gemini-2.5-flash или gemini-2.5-flash-lite).' });
+        } else if (gatewayMeta) {
           chosenModel = normalizeFreeModel(body.model, '');
           if (!chosenModel) return reply(response, 400, { error: 'Укажите корректный идентификатор модели без пробелов.' });
         }
@@ -345,14 +373,13 @@ export function createVercelAssistantHandler(options = {}) {
       if (provider === 'gemini') {
         if (chosenModel) byokSession.config.geminiModel = chosenModel;
         else delete byokSession.config.geminiModel;
-      } else if (provider === 'openrouter') {
-        if (chosenModel) byokSession.config.openRouterModel = chosenModel;
-        else delete byokSession.config.openRouterModel;
-      } else if (provider === 'syntx') {
-        if (chosenModel) byokSession.config.syntxModel = chosenModel;
-        else delete byokSession.config.syntxModel;
-        if (parsedBaseUrl) byokSession.config.syntxBaseUrl = parsedBaseUrl;
-        else delete byokSession.config.syntxBaseUrl;
+      } else if (gatewayMeta) {
+        if (chosenModel) byokSession.config[gatewayMeta.modelKey] = chosenModel;
+        else delete byokSession.config[gatewayMeta.modelKey];
+        if (gatewayMeta.urlKey) {
+          if (parsedBaseUrl) byokSession.config[gatewayMeta.urlKey] = parsedBaseUrl;
+          else delete byokSession.config[gatewayMeta.urlKey];
+        }
       }
 
       await writeByokCookie(response, cookieKey, user.id, byokSession, secure);
@@ -414,7 +441,7 @@ export function createVercelAssistantHandler(options = {}) {
     const controller = new AbortController();
     const stop = () => controller.abort();
     response.once?.('close', stop);
-    const timer = setTimeout(stop, provider === 'gemini' ? 40_000 : 35_000);
+    const timer = setTimeout(stop, 60_000);
     try {
       const models = activeModels();
       const customGeminiModel = Boolean(
@@ -429,8 +456,12 @@ export function createVercelAssistantHandler(options = {}) {
         geminiModel: models.gemini,
         customGeminiModel,
         openRouterModel: models.openrouter,
+        nvidiaModel: models.nvidia,
+        nvidiaBaseUrl: activeNvidiaBaseUrl(),
         syntxModel: models.syntx,
         syntxBaseUrl: activeSyntxBaseUrl(),
+        customModel: models.custom,
+        customBaseUrl: activeCustomBaseUrl(),
         referer: expectedOrigin,
         plan: false,
         fetchImpl,

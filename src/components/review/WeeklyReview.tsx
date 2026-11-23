@@ -1,13 +1,16 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import { ArrowUpRight, Award, BarChart3, CalendarRange, Check, ChevronDown, ChevronLeft, ChevronRight, NotebookPen } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { ArrowUpRight, Award, BarChart3, Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
 import { completionDate, formatFocus, getHabitTrajectory, getPlanningHistory, sumFocusSeconds } from '../../utils/behavior';
-import { addDaysISO, formatDayWithWeekday, formatDurationRu, formatShortRuDate, getCurrentWeekDays, getWeekStartISO } from '../../utils/date';
+import { addDaysISO, formatDurationRu, formatShortRuDate, getCurrentWeekDays, getWeekStartISO } from '../../utils/date';
 import { getSkillTrend, getSphereTime, numberRu } from '../../utils/progress';
 import { useToday } from '../../utils/useToday';
 import { ConsistencyPanel } from '../habits/ConsistencyPanel';
 import { AtlasHero } from '../layout/AtlasHero';
 import { ProgressRing } from '../ui/ProgressRing';
+import { ActivityChronicle } from './ActivityChronicle';
+
+const EARLIEST_WEEK = -52;
 
 export function WeeklyReview() {
   const today = useToday();
@@ -31,60 +34,13 @@ export function WeeklyReview() {
   const topSkills = skills.map((skill) => ({ skill, xp: getSkillTrend(skill, week.size, last).total }))
     .filter((entry) => entry.xp > 0).sort((firstSkill, secondSkill) => secondSkill.xp - firstSkill.xp).slice(0, 3);
 
-  const heatmap = useMemo(() => {
-    const currentMonday = getWeekStartISO(today);
-    const startMonday = addDaysISO(currentMonday, -11 * 7);
-    const daily = new Map<string, { tasks: number; habits: number; focusSeconds: number }>();
-    const bump = (day: string) => {
-      let entry = daily.get(day);
-      if (!entry) {
-        entry = { tasks: 0, habits: 0, focusSeconds: 0 };
-        daily.set(day, entry);
-      }
-      return entry;
-    };
-
-    for (const task of tasks) {
-      const done = completionDate(task);
-      if (done && done >= startMonday && done <= today) bump(done).tasks += 1;
-      for (const session of task.focusSessions ?? []) {
-        if (session.date >= startMonday && session.date <= today) bump(session.date).focusSeconds += session.seconds;
-      }
-    }
-    for (const habit of habits) {
-      for (const d of habit.completedDates) {
-        if (d >= startMonday && d <= today) bump(d).habits += 1;
-      }
-      for (const d of habit.minimumDates ?? []) {
-        if (d >= startMonday && d <= today && !habit.completedDates.includes(d)) bump(d).habits += 0.5;
-      }
-    }
-
-    let activeDays = 0;
-    let totalFocus = 0;
-    const weeks = Array.from({ length: 12 }, (_, weekIdx) => {
-      const days = Array.from({ length: 7 }, (__, dayIdx) => {
-        const day = addDaysISO(startMonday, weekIdx * 7 + dayIdx);
-        const future = day > today;
-        const stats = !future ? daily.get(day) : undefined;
-        const score = stats ? stats.tasks + stats.habits + (stats.focusSeconds >= 1200 ? 1 : 0) : 0;
-        if (!future && score > 0) activeDays += 1;
-        if (stats) totalFocus += stats.focusSeconds;
-        const level = future || score <= 0 ? 0 : score >= 6 ? 4 : score >= 4 ? 3 : score >= 2 ? 2 : 1;
-        return { day, future, level, stats };
-      });
-      return { weekIdx, offset: weekIdx - 11, days };
-    });
-
-    return { weeks, activeDays, totalFocus };
-  }, [habits, tasks, today]);
-
   return (
     <div className="atlas-page">
-      <AtlasHero title="Итоги недели" realm="alfheim" eyebrow={<><time dateTime={first}>{formatShortRuDate(first)}</time> — <time dateTime={weekDays[6]}>{formatShortRuDate(weekDays[6])}</time></>}
+      <ActivityChronicle tasks={tasks} habits={habits} today={today} weekOffset={weekOffset} earliestOffset={EARLIEST_WEEK} onSelectWeek={setWeekOffset} />
+      <AtlasHero title="Итоги недели" headingLevel={2} realm="alfheim" eyebrow={<><time dateTime={first}>{formatShortRuDate(first)}</time> — <time dateTime={weekDays[6]}>{formatShortRuDate(weekDays[6])}</time></>}
         subtitle="Сверьте планы с тем, что получилось, и выберите один следующий шаг.">
         <div className="flex items-center gap-1.5" role="group" aria-label="Выбор недели">
-          <button type="button" className="action-icon" aria-label="Предыдущая неделя" disabled={weekOffset <= -52} onClick={() => setWeekOffset((value) => value - 1)}>
+          <button type="button" className="action-icon" aria-label="Предыдущая неделя" disabled={weekOffset <= EARLIEST_WEEK} onClick={() => setWeekOffset((value) => value - 1)}>
             <ChevronLeft size={18} aria-hidden="true" />
           </button>
           <button type="button" className="action action-small" aria-pressed={weekOffset === 0} onClick={() => setWeekOffset(0)}>
@@ -130,58 +86,25 @@ export function WeeklyReview() {
         </section>
         <ReflectionForm key={first} weekStart={first} />
       </div>
-      <section className="apex-card panel" aria-labelledby="heatmap-title">
-        <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 id="heatmap-title" className="section-title flex items-center gap-2"><CalendarRange size={17} className="brand-text" aria-hidden="true" /> Летопись активности · 12 недель</h2>
-            <p className="secondary mt-0.5 text-xs">Нажмите на столбец недели, чтобы открыть её в обзоре</p>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            <span className="badge tabular">{heatmap.activeDays} активных дн.</span>
-            <span className="badge tabular">Фокус {formatFocus(heatmap.totalFocus)}</span>
-          </div>
-        </header>
-        <div className="grid grid-cols-12 gap-1 sm:gap-1.5" role="group" aria-label="Карта активности по неделям">
-          {heatmap.weeks.map((column) => (
-            <button
-              key={column.weekIdx}
-              type="button"
-              onClick={() => setWeekOffset(column.offset)}
-              aria-pressed={weekOffset === column.offset}
-              aria-label={`Неделя с ${formatShortRuDate(column.days[0].day)}`}
-              className={`grid gap-1 rounded-md p-0.5 transition-colors ${weekOffset === column.offset ? 'ring-1 ring-[var(--brand)]' : 'hover:bg-[var(--hover)]'}`}
-            >
-              {column.days.map(({ day, future, level, stats }) => {
-                const bg = level === 0
-                  ? 'var(--inset)'
-                  : level === 1
-                    ? 'color-mix(in srgb, var(--done) 28%, var(--inset))'
-                    : level === 2
-                      ? 'color-mix(in srgb, var(--done) 52%, var(--inset))'
-                      : level === 3
-                        ? 'color-mix(in srgb, var(--done) 76%, var(--inset))'
-                        : 'var(--done)';
-                const detail = future
-                  ? `${formatDayWithWeekday(day)}`
-                  : `${formatDayWithWeekday(day)}: задач ${stats?.tasks ?? 0}, привычек ${stats?.habits ?? 0}, фокус ${formatFocus(stats?.focusSeconds ?? 0)}`;
-                return (
-                  <span
-                    key={day}
-                    title={detail}
-                    className={`block aspect-square w-full rounded-[3px] border ${future ? 'border-transparent opacity-30' : 'border-[var(--line)]'}`}
-                    style={{ backgroundColor: bg }}
-                  />
-                );
-              })}
-            </button>
-          ))}
-        </div>
-      </section>
       <details className="disclosure apex-card px-4 sm:px-6">
         <summary className="section-title"><span>Последние 30 дней привычек</span><ChevronDown size={16} className="subtle" aria-hidden="true" /></summary>
         <div className="pb-4"><ConsistencyPanel today={today} embedded /></div>
       </details>
     </div>
+  );
+}
+
+function NornKnot() {
+  return (
+    <svg viewBox="0 0 28 28" width="24" height="24" className="brand-text shrink-0" fill="none" aria-hidden="true">
+      <path
+        d="M14 4.2C17.4 9.9 18.8 15.2 17.5 19.6C16.7 22.1 14 23.2 11.4 22.2C8.8 21.2 7.8 18.1 9.5 15.5C11.9 11.9 16.9 9.5 22.8 9.2C19.6 14.9 15.4 18.4 10.9 19.6C7.8 20.4 5.2 18.5 5.2 15.5C5.2 11.6 8.6 8.3 14 4.2Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <circle cx="14" cy="14.5" r="2.2" stroke="currentColor" strokeWidth="1.3" opacity=".8" />
+    </svg>
   );
 }
 
@@ -193,6 +116,8 @@ function ReflectionForm({ weekStart }: { weekStart: string }) {
   const [next, setNext] = useState(existing?.nextWeekFocus ?? '');
   const [saved, setSaved] = useState(false);
 
+  const wovenCount = [wins, reason, next].filter((text) => Boolean(text.trim())).length;
+
   function submit(event: FormEvent) {
     event.preventDefault();
     update(weekStart, { wins: wins.trim(), imbalanceReason: reason.trim(), nextWeekFocus: next.trim() });
@@ -201,12 +126,63 @@ function ReflectionForm({ weekStart }: { weekStart: string }) {
 
   return (
     <section className="apex-card atlas-key-card panel" data-realm="asgard" aria-labelledby="weekly-note-title">
-      <div className="mb-4 flex items-center gap-2"><NotebookPen size={18} className="subtle" aria-hidden="true" /><h2 id="weekly-note-title" className="section-title">Короткая рефлексия</h2></div>
+      <header className="mb-4 flex flex-wrap items-start justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <NornKnot />
+          <div>
+            <h2 id="weekly-note-title" className="section-title">Нить Норн</h2>
+            <p className="secondary text-xs">Прошлое, настоящее и грядущее недели</p>
+          </div>
+        </div>
+        <span className="badge tabular">{wovenCount} / 3 нитей</span>
+      </header>
       <form onSubmit={submit} className="grid gap-3">
-        <label className="field">Что сработало?<textarea className="control" maxLength={700} value={wins} onChange={(event) => { setWins(event.target.value); setSaved(false); }} placeholder="Один конкретный результат" /></label>
-        <label className="field">Что мешало начать?<textarea className="control" maxLength={700} value={reason} onChange={(event) => { setReason(event.target.value); setSaved(false); }} placeholder="Наблюдение, а не оценка себя" /></label>
-        <label className="field">Один следующий шаг<input className="control" maxLength={240} value={next} onChange={(event) => { setNext(event.target.value); setSaved(false); }} placeholder="Что попробовать на следующей неделе?" /></label>
-        <div className="flex items-center gap-3"><button type="submit" className="action">Сохранить</button><span role="status" className="success-text text-xs">{saved ? 'Сохранено' : ''}</span></div>
+        <div className="inset grid gap-1.5 border-l-2 border-l-[var(--done)] p-3">
+          <p className="eyebrow success-text">Урд · Что было</p>
+          <label className="field">
+            Что сработало на этой неделе?
+            <textarea
+              className="control mt-1"
+              maxLength={700}
+              value={wins}
+              onChange={(event) => { setWins(event.target.value); setSaved(false); }}
+              placeholder="Один конкретный результат"
+            />
+          </label>
+        </div>
+
+        <div className="inset grid gap-1.5 border-l-2 border-l-[var(--brand)] p-3">
+          <p className="eyebrow brand-text">Верданди · Что есть</p>
+          <label className="field">
+            Что мешало начать или сбивало ритм?
+            <textarea
+              className="control mt-1"
+              maxLength={700}
+              value={reason}
+              onChange={(event) => { setReason(event.target.value); setSaved(false); }}
+              placeholder="Наблюдение, а не оценка себя"
+            />
+          </label>
+        </div>
+
+        <div className="inset grid gap-1.5 border-l-2 border-l-[var(--identity)] p-3">
+          <p className="eyebrow identity-text">Скульд · Что будет</p>
+          <label className="field">
+            Один следующий шаг на грядущую неделю
+            <input
+              className="control mt-1"
+              maxLength={240}
+              value={next}
+              onChange={(event) => { setNext(event.target.value); setSaved(false); }}
+              placeholder="Что попробовать на следующей неделе?"
+            />
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          <button type="submit" className="action action-primary">Вплести в летопись</button>
+          <span role="status" className="success-text text-xs">{saved ? 'Нить сохранена' : ''}</span>
+        </div>
       </form>
     </section>
   );

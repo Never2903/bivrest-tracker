@@ -1,15 +1,25 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, BarChart3, CalendarDays, Check, ChevronDown, Clock3, MoonStar, NotebookPen, Pencil, Play, Plus, Sprout, Sun } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Archive, ArrowRight, BarChart3, CalendarDays, Check, ChevronDown, Clock3, MoonStar, NotebookPen, Pencil, Play, Plus, Sprout, Sun, Wind, X } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
 import type { TaskBlock } from '../../types/apex';
 import { getNextPlannedHabit, isIntentionalTask, isRecoveryOpportunity } from '../../utils/behavior';
 import { addDaysISO, formatDayWithWeekday, formatDurationRu, timeToMinutes } from '../../utils/date';
+import {
+  evaluateFimbulwinter,
+  FIMBULWINTER_DISMISSED_KEY,
+  FIMBULWINTER_SEEN_KEY,
+  FIMBULWINTER_THAWED_KEY,
+  formatQuietDaysRu,
+  readFimbulwinterDate,
+  writeFimbulwinterDate,
+} from '../../utils/fimbulwinter';
 import { getHabitSessionTarget, readHabitSession } from '../../utils/habitSession';
 import { useToday } from '../../utils/useToday';
 import { HabitTodayList } from '../habits/HabitTodayList';
 import { ConsistencyPanel } from '../habits/ConsistencyPanel';
 import { art, Star } from '../skills/crownArt';
 import { CreateTaskModal } from '../timeline/CreateTaskModal';
+import { FimbulwinterSigil, MimirWellSigil } from '../ui/NorseSigils';
 import { DailyBigThree } from './DailyBigThree';
 import { PinnedActivityCard } from './PinnedActivityCard';
 import { ShutdownDialog } from './ShutdownDialog';
@@ -42,13 +52,55 @@ export function CommandCenter() {
   const today = useToday();
   const tasks = useApexStore((state) => state.tasks);
   const habits = useApexStore((state) => state.habits);
+  const skills = useApexStore((state) => state.skills);
   const reflections = useApexStore((state) => state.reflections);
+  const checkIns = useApexStore((state) => state.checkIns);
+  const chains = useApexStore((state) => state.chains);
+  const isDemo = useApexStore((state) => state.isDemo);
+  const fimbulwinterPreview = useApexStore((state) => state.fimbulwinterPreview);
+  const setFimbulwinterPreview = useApexStore((state) => state.setFimbulwinterPreview);
+  const deferOverdue = useApexStore((state) => state.deferOverdueTasksToBacklog);
+  const openAssistant = useApexStore((state) => state.openAssistant);
+  const showNotice = useApexStore((state) => state.showNotice);
   const navigate = useApexStore((state) => state.setActiveScreen);
   const focus = useApexStore((state) => state.setActiveFocusTask);
+  const openRestTimer = useApexStore((state) => state.openRestTimer);
   const startHabit = useApexStore((state) => state.openHabitFocus);
   const [dialog, setDialog] = useState<'priority' | 'closing'>();
   const [minute, setMinute] = useState(localMinute);
+  const [dismissedDate, setDismissedDate] = useState<string | null>(() => readFimbulwinterDate(FIMBULWINTER_DISMISSED_KEY));
   const progress = useRef<HTMLDetailsElement>(null);
+
+  const fimbulwinter = useMemo(() => evaluateFimbulwinter({
+    tasks,
+    habits,
+    skills,
+    reflections,
+    checkIns,
+    chains,
+    isDemo,
+    today,
+    preview: fimbulwinterPreview,
+    dismissedDate,
+  }), [chains, checkIns, dismissedDate, fimbulwinterPreview, habits, isDemo, reflections, skills, tasks, today]);
+
+  useEffect(() => {
+    if (fimbulwinter.realActive && !fimbulwinter.isPreview) {
+      writeFimbulwinterDate(FIMBULWINTER_SEEN_KEY, today);
+      return;
+    }
+    if (
+      !fimbulwinter.isPreview
+      && fimbulwinter.hasActivityToday
+      && readFimbulwinterDate(FIMBULWINTER_SEEN_KEY) === today
+      && readFimbulwinterDate(FIMBULWINTER_THAWED_KEY) !== today
+    ) {
+      writeFimbulwinterDate(FIMBULWINTER_THAWED_KEY, today);
+      if (!useApexStore.getState().notice) {
+        showNotice('Фимбульвинтер отступил · первый шаг сделан', 'level');
+      }
+    }
+  }, [fimbulwinter.hasActivityToday, fimbulwinter.isPreview, fimbulwinter.realActive, showNotice, today]);
 
   useEffect(() => {
     const refresh = () => setMinute(localMinute());
@@ -92,6 +144,39 @@ export function CommandCenter() {
   const habit = runningHabit ?? (!reflection ? getNextPlannedHabit(habits, today) : undefined);
   const recovery = habit && !runningHabit && isRecoveryOpportunity(habit, today);
 
+  function dismissFimbulwinter() {
+    if (fimbulwinter.isPreview) {
+      setFimbulwinterPreview(false);
+      return;
+    }
+    writeFimbulwinterDate(FIMBULWINTER_DISMISSED_KEY, today);
+    setDismissedDate(today);
+  }
+
+  function clearOverdueTasks() {
+    if (fimbulwinter.overdueCount > 0) {
+      const moved = deferOverdue(today);
+      showNotice(`В «На потом» убрано дел: ${moved}`);
+      return;
+    }
+    showNotice('В реальной паузе кнопка убирает просроченные дела в «На потом»');
+  }
+
+  function startGentleStep() {
+    if (habit) {
+      startHabit();
+      return;
+    }
+    setDialog('priority');
+  }
+
+  function askMimir() {
+    openAssistant(
+      undefined,
+      `Я выпадал на ${fimbulwinter.quietDays} дн. Помоги мягко вернуться сегодня с одного маленького шага по моему атласу.`,
+    );
+  }
+
   return (
     <div className="atlas-page today-page">
       <header className="today-hero apex-card" data-closed={Boolean(reflection)}>
@@ -122,6 +207,53 @@ export function CommandCenter() {
           </div>
         </div>
       </header>
+
+      {fimbulwinter.visible && (
+        <section
+          className="apex-card today-fimbulwinter"
+          aria-labelledby="fimbulwinter-title"
+          data-preview={fimbulwinter.isPreview}
+        >
+          <div className="today-fimbulwinter-head">
+            <div className="today-fimbulwinter-title">
+              <span className="today-fimbulwinter-sigil" aria-hidden="true">
+                <FimbulwinterSigil size={20} />
+              </span>
+              <div className="min-w-0">
+                <div className="today-fimbulwinter-meta">
+                  <p className="eyebrow">Фимбульвинтер · {formatQuietDaysRu(fimbulwinter.quietDays)}</p>
+                  {fimbulwinter.isPreview && <span className="badge">Предпросмотр</span>}
+                </div>
+                <h2 id="fimbulwinter-title">Зима отступает — вернёмся мягко</h2>
+              </div>
+            </div>
+            <button type="button" className="action action-small action-quiet shrink-0" onClick={dismissFimbulwinter}>
+              <X size={14} aria-hidden="true" /> {fimbulwinter.isPreview ? 'Закрыть' : 'Я в строю'}
+            </button>
+          </div>
+          <p className="today-fimbulwinter-copy">
+            {fimbulwinter.overdueCount > 0
+              ? `В прошлых днях осталось дел без отметки: ${fimbulwinter.overdueCount}. Их можно без потери убрать в «На потом» и начать с одного маленького шага.`
+              : fimbulwinter.isPreview
+                ? 'Так выглядит режим мягкого возвращения после 3 и более дней без записей. Без красных счётчиков долга — только разгрузка плана и один небольшой шаг.'
+                : 'После паузы достаточно одного посильного действия — без попытки наверстать всё сразу.'}
+          </p>
+          <div className="today-fimbulwinter-actions">
+            {(fimbulwinter.overdueCount > 0 || fimbulwinter.isPreview) && (
+              <button type="button" className="action action-small" onClick={clearOverdueTasks}>
+                <Archive size={14} aria-hidden="true" />
+                Убрать старые дела в «На потом»{fimbulwinter.overdueCount > 0 ? ` (${fimbulwinter.overdueCount})` : ''}
+              </button>
+            )}
+            <button type="button" className="action action-small action-primary" onClick={startGentleStep}>
+              <Play size={14} aria-hidden="true" /> {habit ? 'Шаг на 2 мин' : 'Выбрать 1 шаг'}
+            </button>
+            <button type="button" className="action action-small action-quiet" onClick={askMimir}>
+              <MimirWellSigil size={15} /> Спросить Мимира
+            </button>
+          </div>
+        </section>
+      )}
 
       <section className="apex-card today-thread" aria-labelledby="today-thread-title">
         <h2 id="today-thread-title" className="section-title">Нить дня</h2>
@@ -189,6 +321,7 @@ export function CommandCenter() {
 
       <nav className="today-shortcuts" aria-label="Ваши маршруты">
         {shortcuts.map(({ screen, title }) => <button key={screen} type="button" className="action action-quiet" onClick={() => navigate(screen)}>{title} <ArrowRight size={14} aria-hidden="true" /></button>)}
+        <button type="button" className="action action-quiet" onClick={() => openRestTimer('nsdr', 10)}><Wind size={14} aria-hidden="true" /> Отдых и NSDR</button>
       </nav>
       {dialog === 'priority' && <CreateTaskModal defaultDate={today} defaultPriority heading="Приоритет дня" onClose={() => setDialog(undefined)} />}
       {dialog === 'closing' && <ShutdownDialog key={today} date={today} onClose={() => setDialog(undefined)} />}

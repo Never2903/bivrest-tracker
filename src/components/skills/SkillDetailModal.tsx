@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from 'react';
 import { m, useReducedMotion } from 'framer-motion';
-import { Check, History, Link2, Pencil, Plus, Sparkles, TrendingUp, Zap } from 'lucide-react';
+import { Check, History, Link2, Pencil, Plus, TrendingUp, Zap } from 'lucide-react';
 import { summarizeSkill } from '../../data/assistant';
 import { useApexStore } from '../../store/useApexStore';
 import type { Skill } from '../../types/apex';
@@ -8,6 +8,7 @@ import { formatFocus, sumFocusSeconds } from '../../utils/behavior';
 import { formatDayWithWeekday, formatShortRuDate, getLastNDays } from '../../utils/date';
 import { getSkillTierLabel, getSkillTrend, numberRu, progressPercent } from '../../utils/progress';
 import { Dialog } from '../ui/Dialog';
+import { MimirWellSigil } from '../ui/NorseSigils';
 import { LevelUpMark, levelUpMeterStyle, useSkillLevelUp } from './SkillLevelUp';
 
 export function SkillDetailModal({ skill, today, onClose, onEdit, readOnly = false }: { skill: Skill; today: string; onClose: () => void; onEdit?: () => void; readOnly?: boolean }) {
@@ -45,7 +46,7 @@ export function SkillDetailModal({ skill, today, onClose, onEdit, readOnly = fal
       <div className="space-y-4">
         <div className="flex flex-wrap gap-2">
           {onEdit && <button type="button" className="action action-small" onClick={onEdit}><Pencil size={15} aria-hidden="true" /> Редактировать навык</button>}
-          <button type="button" className="action action-small action-violet" onClick={() => openAssistant(summarizeSkill(skill.name, skill.description, skill.practiceMinutes ?? 25, today, skill))}><Sparkles size={15} aria-hidden="true" /> Разобрать с ИИ</button>
+          <button type="button" className="action action-small action-violet" onClick={() => openAssistant(summarizeSkill(skill.name, skill.description, skill.practiceMinutes ?? 25, today, skill))}><MimirWellSigil size={15} /> Разобрать с ИИ</button>
         </div>
         <section className="skill-stats-progress inset p-4" aria-label="Прогресс уровня">
           {levelUp && <LevelUpMark key={levelUp.id} event={levelUp} />}

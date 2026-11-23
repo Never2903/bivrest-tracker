@@ -4,6 +4,8 @@ import { buildCrownWorlds, CROWN_BRANCH_LIMIT, CROWN_WORLD_TEMPLATES, createsCro
 import type { AssistantSkillContext } from '../data/assistant';
 import {
   DailyCheckIn,
+  HabitChain,
+  HabitChainDraft,
   HabitMark,
   HabitPlan,
   LifeSphere,
@@ -23,11 +25,18 @@ import {
 import { addDaysISO, getTodayISO } from '../utils/date';
 import { getHabitReward } from '../utils/progress';
 import {
-  BACKLOG_REVIEW_AT, getHabitMark, habitPlanError, hasHabitSpace, hasPrioritySpace, isDay, isEffort,
+  BACKLOG_REVIEW_AT, getHabitMark, getTaskPlacement, habitPlanError, hasHabitSpace, hasPrioritySpace, isDay, isEffort,
   isHabitActive, isHabitDue, isInQueue, MAX_ACTIVE_HABITS, moveTask, openHabitWindow, pauseHabitWindows,
   replaceHabitSchedule, resolveDay, taskTimeError, type ActionResult,
 } from '../utils/behavior';
+import { getChainElapsed, hasChainSpace, MAX_ACTIVE_CHAINS, URGE_XP_REWARD } from '../utils/fetters';
+import type { RestActivityId } from '../utils/focusProtocols';
 import { createEmptyWorkspace, DATA_VERSION, isActivityXpSource, normalizeWorkspace, selectWorkspace, STORAGE_KEY, type WorkspaceData } from './persistence';
+
+export interface ActiveRestSession {
+  activityId: RestActivityId;
+  minutes?: number;
+}
 
 const priorityError = 'На этот день уже выбрано три приоритета. Снимите один, чтобы добавить другой.';
 const habitSpaceError = `Одновременно можно вести ${MAX_ACTIVE_HABITS} привычки. Приостановите одну или сохраните эту на потом.`;
@@ -235,10 +244,12 @@ export interface ApexState extends WorkspaceData {
   // UI состояние (не сохраняется в localStorage при необходимости или сбрасывается при старте)
   activeScreen: ScreenId;
   activeFocusTaskId: string | null;
+  activeRestSession: ActiveRestSession | null;
   habitFocusRequested: boolean;
   isCommandPaletteOpen: boolean;
   isSettingsOpen: boolean;
-  assistant: { skill?: AssistantSkillContext } | null;
+  assistant: { skill?: AssistantSkillContext; prompt?: string } | null;
+  fimbulwinterPreview: boolean;
   notice: { id: string; text: string; kind: 'message' | 'xp' | 'level' } | null;
   skillLevelUps: SkillLevelUp[];
   pendingCrownFocus: CrownFocusTarget | null;
@@ -246,11 +257,14 @@ export interface ApexState extends WorkspaceData {
   // Навигация и модалки
   setActiveScreen: (screen: ScreenId) => void;
   setActiveFocusTask: (taskId: string | null) => void;
+  openRestTimer: (activityId?: RestActivityId, minutes?: number) => void;
+  closeRestTimer: () => void;
   openHabitFocus: () => void;
   focusCrownNode: (focus: CrownFocusTarget | null) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
-  openAssistant: (skill?: AssistantSkillContext) => void;
+  setFimbulwinterPreview: (active: boolean) => void;
+  openAssistant: (skill?: AssistantSkillContext, prompt?: string) => void;
   closeAssistant: () => void;
   showNotice: (text: string, kind?: 'message' | 'xp' | 'level') => void;
   clearNotice: (id: string) => void;
@@ -281,11 +295,16 @@ export interface ApexState extends WorkspaceData {
   scheduleTask: (id: string, date: string, startTime?: string, placement?: 'day' | 'backlog', durationMinutes?: number) => ActionResult;
   editTask: (id: string, input: TaskDraft, queueReviewed?: boolean) => ActionResult;
   toggleBigThree: (id: string) => void;
+  deferOverdueTasksToBacklog: (today: string) => number;
 
-  // Привычки и чек-ины
+  // Привычки, оковы и чек-ины
   saveHabit: (input: { title: string; sphereId: SphereId; plan: HabitPlan; active: boolean; skillId?: string | null }, id?: string) => ActionResult;
   pauseHabit: (id: string) => void;
   recordHabit: (id: string, date: string, mark: HabitMark | null) => void;
+  saveChain: (input: HabitChainDraft, id?: string) => ActionResult & { chainId?: string };
+  deleteChain: (id: string) => void;
+  recordUrgeResisted: (id: string, excuse: string, usedTimer: boolean) => boolean;
+  recordChainSlip: (id: string, trigger: string, nextStep?: string) => void;
   upsertCheckIn: (checkIn: DailyCheckIn) => void;
   closeDay: (date: string, decisions: Record<string, OpenLoopDecision>, win: string, nextStep: string) => ActionResult;
   editDayReflection: (date: string, win: string, nextStep: string) => void;
@@ -307,21 +326,26 @@ export const useApexStore = create<ApexState>()(
 
       activeScreen: 'dashboard',
       activeFocusTaskId: null,
+      activeRestSession: null,
       habitFocusRequested: false,
       isCommandPaletteOpen: false,
       isSettingsOpen: false,
       assistant: null,
+      fimbulwinterPreview: false,
       notice: null,
       skillLevelUps: [],
       pendingCrownFocus: null,
 
       setActiveScreen: (screen) => set({ activeScreen: screen, habitFocusRequested: false }),
-      setActiveFocusTask: (taskId) => set({ activeFocusTaskId: taskId }),
+      setActiveFocusTask: (taskId) => set(taskId ? { activeFocusTaskId: taskId, activeRestSession: null } : { activeFocusTaskId: null }),
+      openRestTimer: (activityId = 'nsdr', minutes) => set({ activeFocusTaskId: null, activeRestSession: { activityId, minutes } }),
+      closeRestTimer: () => set({ activeRestSession: null }),
       openHabitFocus: () => set({ activeScreen: 'habits', habitFocusRequested: true }),
       focusCrownNode: (focus) => set(focus ? { pendingCrownFocus: focus, activeScreen: 'skills', habitFocusRequested: false } : { pendingCrownFocus: null }),
       setCommandPaletteOpen: (open) => set({ isCommandPaletteOpen: open }),
       setSettingsOpen: (open) => set({ isSettingsOpen: open }),
-      openAssistant: (skill) => set({ assistant: { skill } }),
+      setFimbulwinterPreview: (active) => set({ fimbulwinterPreview: active }),
+      openAssistant: (skill, prompt) => set({ assistant: { skill, prompt } }),
       closeAssistant: () => set({ assistant: null }),
 
       showNotice: (text, kind = 'message') => set({ notice: { id: uid('notice'), text, kind } }),
@@ -353,6 +377,7 @@ export const useApexStore = create<ApexState>()(
             skills: state.skills.map((sk) => (sk.sphereId === id ? { ...sk, sphereId: fallbackSphere } : sk)),
             tasks: state.tasks.map((t) => (t.sphereId === id ? { ...t, sphereId: fallbackSphere } : t)),
             habits: state.habits.map((h) => (h.sphereId === id ? { ...h, sphereId: fallbackSphere } : h)),
+            chains: state.chains.map((c) => (c.sphereId === id ? { ...c, sphereId: fallbackSphere } : c)),
           };
         });
       },
@@ -687,6 +712,18 @@ export const useApexStore = create<ApexState>()(
         set({ tasks: state.tasks.map((item) => item.id === id ? next : item) });
       },
 
+      deferOverdueTasksToBacklog: (today) => {
+        const state = get();
+        let moved = 0;
+        const nextTasks = state.tasks.map((task) => {
+          if (task.isCompleted || getTaskPlacement(task) !== 'day' || task.date >= today) return task;
+          moved += 1;
+          return { ...moveTask(task, task.date, 'backlog', undefined, true), isBigThree: false };
+        });
+        if (moved > 0) set({ tasks: nextTasks });
+        return moved;
+      },
+
       saveHabit: ({ title, sphereId, plan, active, skillId }, id) => {
         const state = get();
         if (!title.trim() || !state.spheres.some((sphere) => sphere.id === sphereId)) return { ok: false, error: 'Укажите название и сферу.' };
@@ -759,6 +796,121 @@ export const useApexStore = create<ApexState>()(
         }
       },
 
+      saveChain: (input, id) => {
+        const state = get();
+        const title = input.title.trim().slice(0, 96);
+        const replacement = input.replacement.trim().slice(0, 160);
+        if (!title || !replacement || !state.spheres.some((sphere) => sphere.id === input.sphereId)) {
+          return { ok: false, error: 'Укажите название, заменяющее действие и сферу.' };
+        }
+        if (input.active && !hasChainSpace(state.chains, id)) {
+          return { ok: false, error: `Одновременно можно сдерживать до ${MAX_ACTIVE_CHAINS} привычек. Поставьте одну на паузу.` };
+        }
+        const moneyPerDay = input.moneyPerDay !== undefined && Number.isFinite(input.moneyPerDay) && input.moneyPerDay > 0
+          ? Math.min(100000, Math.round(input.moneyPerDay))
+          : undefined;
+        const minutesPerDay = input.minutesPerDay !== undefined && Number.isFinite(input.minutesPerDay) && input.minutesPerDay > 0
+          ? Math.min(1440, Math.round(input.minutesPerDay))
+          : undefined;
+        const skillId = input.skillId && state.skills.some((skill) => skill.id === input.skillId) ? input.skillId : undefined;
+        const existing = id ? state.chains.find((chain) => chain.id === id) : undefined;
+        const saved: HabitChain = existing
+          ? {
+              ...existing,
+              title,
+              replacement,
+              sphereId: input.sphereId,
+              skillId,
+              active: input.active,
+              moneyPerDay,
+              minutesPerDay,
+            }
+          : {
+              id: uid('chain'),
+              title,
+              replacement,
+              sphereId: input.sphereId,
+              skillId,
+              startedAt: new Date().toISOString(),
+              bestStreakDays: 0,
+              active: input.active,
+              moneyPerDay,
+              minutesPerDay,
+              urges: [],
+              slips: [],
+            };
+        set({
+          chains: existing ? state.chains.map((chain) => (chain.id === id ? saved : chain)) : [...state.chains, saved],
+        });
+        return { ok: true, chainId: saved.id };
+      },
+
+      deleteChain: (id) => {
+        set((state) => ({ chains: state.chains.filter((chain) => chain.id !== id) }));
+      },
+
+      recordUrgeResisted: (id, excuse, usedTimer) => {
+        const state = get();
+        const chain = state.chains.find((item) => item.id === id);
+        if (!chain) return false;
+        const nowIso = new Date().toISOString();
+        const today = getTodayISO();
+        const cleanExcuse = excuse.trim().slice(0, 140) || 'Удержал порыв';
+        const urgeEntry = { id: uid('urge'), at: nowIso, excuse: cleanExcuse, usedTimer };
+
+        const { skill, skills: baseSkills } = ensureLinkedSkill(state, chain.skillId, chain.sphereId);
+        const worlds = buildCrownWorlds(baseSkills, state.crownLayout);
+        const node = skill ? findCrownNode(worlds, skill.id) : undefined;
+        const unlockedSkill = skill && !skill.archived && !(node && crownPrerequisite(worlds, node.leaf, baseSkills)) ? skill : undefined;
+        const sourceId = `urge:${id}:${urgeEntry.id}`;
+        const skills = unlockedSkill
+          ? baseSkills.map((item) => item.id === unlockedSkill.id ? applyXpToSkill(item, URGE_XP_REWARD, `Оковы: ${chain.title}`, today, sourceId) : item)
+          : baseSkills;
+
+        set((s) => ({
+          chains: s.chains.map((item) => item.id === id ? { ...item, urges: [...item.urges, urgeEntry] } : item),
+          ...trackSkillProgress(s, skills),
+          profile: applyXpToProfile(s.profile, URGE_XP_REWARD),
+        }));
+
+        const afterSkill = unlockedSkill ? get().skills.find((item) => item.id === unlockedSkill.id) : undefined;
+        const leveled = Boolean(unlockedSkill && afterSkill && afterSkill.level > unlockedSkill.level);
+        const profileLeveled = get().profile.level > state.profile.level;
+        get().showNotice(
+          leveled && afterSkill
+            ? `${afterSkill.name} · уровень ${afterSkill.level}`
+            : profileLeveled
+              ? `Профиль · уровень ${get().profile.level}`
+              : `+${URGE_XP_REWARD} XP · Капля поймана`,
+          leveled || profileLeveled ? 'level' : 'xp',
+        );
+        return true;
+      },
+
+      recordChainSlip: (id, trigger, nextStep) => {
+        const state = get();
+        const chain = state.chains.find((item) => item.id === id);
+        if (!chain) return;
+        const nowMs = Date.now();
+        const { days } = getChainElapsed(chain, nowMs);
+        const slipEntry = {
+          id: uid('slip'),
+          at: new Date(nowMs).toISOString(),
+          trigger: trigger.trim().slice(0, 140) || 'Срыв',
+          nextStep: nextStep?.trim().slice(0, 160) || undefined,
+          previousDays: days,
+        };
+        set((s) => ({
+          chains: s.chains.map((item) => item.id === id ? {
+            ...item,
+            bestStreakDays: Math.max(item.bestStreakDays, days),
+            startedAt: slipEntry.at,
+            slips: [...item.slips, slipEntry],
+          } : item),
+        }));
+        get().showNotice('Фенрир рванулся. Рекорд сохранён — начинаем заново.');
+      },
+
       upsertCheckIn: (checkIn) => {
         set((state) => {
           const exists = state.checkIns.some((c) => c.date === checkIn.date);
@@ -807,12 +959,12 @@ export const useApexStore = create<ApexState>()(
       resetToDemoData: () => {
         void import('../data/seedData').then(({ createSeedData }) => {
           const workspace = normalizeWorkspace({ ...createSeedData(), theme: get().theme, isDemo: true }, DATA_VERSION);
-          set({ ...workspace, activeFocusTaskId: null, habitFocusRequested: false, activeScreen: 'dashboard', skillLevelUps: [] });
+          set({ ...workspace, activeFocusTaskId: null, activeRestSession: null, habitFocusRequested: false, activeScreen: 'dashboard', skillLevelUps: [], fimbulwinterPreview: false });
         });
       },
 
       clearAllData: () => {
-        set({ ...createEmptyWorkspace(get().theme), activeFocusTaskId: null, habitFocusRequested: false, activeScreen: 'dashboard', skillLevelUps: [] });
+        set({ ...createEmptyWorkspace(get().theme), activeFocusTaskId: null, activeRestSession: null, habitFocusRequested: false, activeScreen: 'dashboard', skillLevelUps: [], fimbulwinterPreview: false });
       },
 
       exportBackupJson: () => {
@@ -823,7 +975,7 @@ export const useApexStore = create<ApexState>()(
         try {
           const parsed = JSON.parse(rawJson);
           const workspace = normalizeWorkspace(parsed, parsed?.version ?? 0);
-          set({ ...workspace, activeFocusTaskId: null, habitFocusRequested: false, activeScreen: 'dashboard', skillLevelUps: [] });
+          set({ ...workspace, activeFocusTaskId: null, activeRestSession: null, habitFocusRequested: false, activeScreen: 'dashboard', skillLevelUps: [], fimbulwinterPreview: false });
           return { ok: true };
         } catch (error) {
           return { ok: false, error: error instanceof SyntaxError ? 'Не удалось прочитать JSON. Данные не изменены.' : error instanceof Error ? error.message : 'Данные не изменены.' };

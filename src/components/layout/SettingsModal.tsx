@@ -6,6 +6,7 @@ import type { Theme } from '../../types/apex';
 import { getTodayISO } from '../../utils/date';
 import { Dialog } from '../ui/Dialog';
 import { AVAILABLE_ICON_NAMES } from '../ui/DynamicIcon';
+import { FimbulwinterSigil } from '../ui/NorseSigils';
 import { CloudSettings } from './CloudSettings';
 
 const themes = [
@@ -27,6 +28,9 @@ function Settings({ onClose }: { onClose: () => void }) {
   const profileName = useApexStore((state) => state.profile.name);
   const renameProfile = useApexStore((state) => state.renameProfile);
   const setTheme = useApexStore((state) => state.setTheme);
+  const fimbulwinterPreview = useApexStore((state) => state.fimbulwinterPreview);
+  const setFimbulwinterPreview = useApexStore((state) => state.setFimbulwinterPreview);
+  const navigate = useApexStore((state) => state.setActiveScreen);
   const exportBackup = useApexStore((state) => state.exportBackupJson);
   const importBackup = useApexStore((state) => state.importBackupJson);
   const resetDemo = useApexStore((state) => state.resetToDemoData);
@@ -118,6 +122,29 @@ function Settings({ onClose }: { onClose: () => void }) {
             </button>
           </div>
         </section>
+        <div className="inset flex flex-wrap items-center justify-between gap-3 p-3">
+          <div className="min-w-0 flex-1">
+            <p className="row-title">Фимбульвинтер</p>
+            <p className="secondary text-xs">Мягкий возврат на экране «Сегодня» после 3 дней тишины.</p>
+          </div>
+          {fimbulwinterPreview ? (
+            <button type="button" className="action action-small" onClick={() => setFimbulwinterPreview(false)}>
+              Скрыть предпросмотр
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="action action-small"
+              onClick={() => {
+                setFimbulwinterPreview(true);
+                navigate('dashboard');
+                onClose();
+              }}
+            >
+              <FimbulwinterSigil size={15} /> Предпросмотр
+            </button>
+          )}
+        </div>
         <details className="disclosure quiet-border border-t">
           <summary className="section-title"><span>Сферы и цели</span><ChevronDown className="subtle" size={16} aria-hidden="true" /></summary>
           <SphereSettings />

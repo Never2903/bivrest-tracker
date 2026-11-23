@@ -1,14 +1,15 @@
-import { useMemo, useState, type KeyboardEvent } from 'react';
-import { ArrowUpRight, CheckSquare, Flame, GitBranch, Play, Plus, Search, Settings2, Sparkles } from 'lucide-react';
+import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { ArrowUpRight, CheckSquare, Flame, GitBranch, Play, Plus, Search, Settings2, Wind } from 'lucide-react';
 import { buildCrownWorlds } from '../../data/crownTree';
 import { useApexStore } from '../../store/useApexStore';
 import { CreateTaskModal } from '../timeline/CreateTaskModal';
 import { Dialog } from '../ui/Dialog';
+import { MimirWellSigil } from '../ui/NorseSigils';
 import { NAV_ITEMS } from './navigation';
 
 interface PaletteAction {
   key: string;
-  icon: typeof Plus;
+  icon: (props: { size?: number; className?: string; 'aria-hidden'?: boolean | 'true' | 'false' }) => ReactNode;
   label: string;
   subtitle?: string;
   hint: string;
@@ -34,6 +35,7 @@ function CommandSearch({ onClose, onCreate }: { onClose: () => void; onCreate: (
   const openSettings = useApexStore((state) => state.setSettingsOpen);
   const openAssistant = useApexStore((state) => state.openAssistant);
   const setActiveFocusTask = useApexStore((state) => state.setActiveFocusTask);
+  const openRestTimer = useApexStore((state) => state.openRestTimer);
   const focusCrownNode = useApexStore((state) => state.focusCrownNode);
   const tasks = useApexStore((state) => state.tasks);
   const habits = useApexStore((state) => state.habits);
@@ -52,7 +54,8 @@ function CommandSearch({ onClose, onCreate }: { onClose: () => void; onCreate: (
         action: () => { onClose(); navigate(id); },
       })),
       { key: 'add', icon: Plus, label: 'Новая задача', search: 'Новая задача создать блок', hint: trimmed ? 'Действие' : '', action: onCreate },
-      { key: 'assistant', icon: Sparkles, label: 'ИИ-помощник', search: 'ИИ-помощник чат gpt', hint: trimmed ? 'Действие' : '', action: () => { onClose(); openAssistant(); } },
+      { key: 'rest-nsdr', icon: Wind, label: 'Отдых и NSDR', subtitle: 'Восстановление и дыхание · 2–20 мин', search: 'отдых перерыв nsdr сон дыхание вздох перезагрузка таймер помодоро', hint: trimmed ? 'Действие' : '', action: () => { onClose(); openRestTimer('nsdr', 10); } },
+      { key: 'assistant', icon: MimirWellSigil, label: 'ИИ-помощник', subtitle: 'Источник Мимира · советник атласа', search: 'ИИ-помощник мимир источник советник чат gpt', hint: trimmed ? 'Действие' : '', action: () => { onClose(); openAssistant(); } },
       { key: 'settings', icon: Settings2, label: 'Настройки', search: 'Настройки тема облако бэкап', hint: trimmed ? 'Действие' : '', action: () => { onClose(); openSettings(true); } },
     ];
 
@@ -99,7 +102,7 @@ function CommandSearch({ onClose, onCreate }: { onClose: () => void; onCreate: (
       }));
 
     return [...matchedBase, ...matchedTasks, ...matchedSkills, ...matchedHabits].slice(0, 10);
-  }, [focusCrownNode, habits, navigate, onClose, onCreate, openAssistant, openSettings, setActiveFocusTask, tasks, trimmed, worlds]);
+  }, [focusCrownNode, habits, navigate, onClose, onCreate, openAssistant, openRestTimer, openSettings, setActiveFocusTask, tasks, trimmed, worlds]);
 
   const activeIndex = Math.min(selected, Math.max(0, actions.length - 1));
 

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
-import { CircleAlert, Sparkles, Trophy } from 'lucide-react';
+import { CircleAlert } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
+import { RatatoskrSigil } from './NorseSigils';
 
 export function Notice() {
   const notice = useApexStore((state) => state.notice);
@@ -8,14 +9,44 @@ export function Notice() {
 
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(() => clear(notice.id), 5000);
+    const duration = notice.kind === 'level' ? 6000 : 5000;
+    const timer = window.setTimeout(() => clear(notice.id), duration);
     return () => window.clearTimeout(timer);
   }, [notice, clear]);
 
-  return <div className="notice-region" role="status">{notice && (
-    <span key={notice.id} className={`notice ${notice.kind !== 'message' ? 'xp-notice' : ''}`}>
-      {notice.kind === 'level' ? <Trophy size={16} className="identity-text" aria-hidden="true" /> : notice.kind === 'xp' ? <Sparkles size={16} className="brand-text" aria-hidden="true" /> : <CircleAlert size={16} aria-hidden="true" />}
-      {notice.text}
-    </span>
-  )}</div>;
+  return (
+    <div className="notice-region" role="status" aria-live="polite">
+      {notice && (
+        notice.kind === 'xp' || notice.kind === 'level' ? (
+          <button
+            type="button"
+            key={notice.id}
+            className="notice xp-notice ratatoskr-notice"
+            data-kind={notice.kind}
+            onClick={() => clear(notice.id)}
+            aria-label={`${notice.text} — нажмите, чтобы скрыть`}
+          >
+            <span className="ratatoskr-badge" aria-hidden="true">
+              <RatatoskrSigil size={18} />
+            </span>
+            <span className="ratatoskr-copy">
+              {notice.kind === 'level' && <span className="ratatoskr-eyebrow">Весть с Иггдрасиля</span>}
+              <span>{notice.text}</span>
+            </span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            key={notice.id}
+            className="notice"
+            onClick={() => clear(notice.id)}
+            aria-label={`${notice.text} — нажмите, чтобы скрыть`}
+          >
+            <CircleAlert size={16} aria-hidden="true" />
+            <span>{notice.text}</span>
+          </button>
+        )
+      )}
+    </div>
+  );
 }

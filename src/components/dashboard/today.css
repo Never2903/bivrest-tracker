@@ -53,6 +53,50 @@
 .today-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
 .today-plan { padding-inline: 8px; }
 
+.today-fimbulwinter {
+  display: grid;
+  gap: 12px;
+  padding: 16px clamp(13px, 2vw, 24px);
+  border-color: color-mix(in srgb, var(--chart-plan) 42%, var(--line));
+  background: linear-gradient(142deg, color-mix(in srgb, var(--chart-plan) 13%, var(--inset)), var(--surface) 74%);
+}
+.today-fimbulwinter-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.today-fimbulwinter-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+}
+.today-fimbulwinter-sigil {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--chart-plan) 40%, var(--line));
+  background: color-mix(in srgb, var(--chart-plan) 14%, var(--inset));
+  color: var(--chart-plan);
+}
+.today-fimbulwinter-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 2px; }
+.today-fimbulwinter-title h2 { font-size: 16px; font-weight: 620; line-height: 1.25; }
+.today-fimbulwinter-copy { color: var(--muted); font-size: 13px; line-height: 1.5; max-width: 62ch; }
+.today-fimbulwinter-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+:root[data-theme='light'] .today-fimbulwinter {
+  border-color: color-mix(in srgb, #4b6e91 36%, var(--line));
+  background: linear-gradient(142deg, color-mix(in srgb, #5e81a6 10%, var(--inset)), var(--surface) 76%);
+}
+:root[data-theme='light'] .today-fimbulwinter-sigil {
+  border-color: color-mix(in srgb, #4b6e91 35%, var(--line));
+  background: color-mix(in srgb, #5e81a6 12%, var(--inset));
+  color: #35587a;
+}
+
 .today-thread {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -171,6 +215,10 @@
   .today-priority-actions > .action, .today-row-options summary { min-height: 40px; height: 40px; }
   .today-quick-card { grid-template-columns: auto minmax(0, 1fr); }
   .today-quick-action { grid-column: 2; justify-self: start; max-width: 100%; }
+  .today-fimbulwinter { padding: 14px 13px; }
+  .today-fimbulwinter-head { flex-wrap: wrap; align-items: center; }
+  .today-fimbulwinter-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .today-fimbulwinter-actions .action { width: 100%; justify-content: center; }
 }
 
 @media (max-width: 355px) {

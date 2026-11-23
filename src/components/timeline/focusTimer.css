@@ -1,0 +1,221 @@
+.focus-phase-switch {
+  margin: 0 auto 12px;
+}
+
+.focus-preset-block {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.focus-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.focus-preset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 5px 10px;
+  border: 1px solid var(--control);
+  border-radius: 9px;
+  background: var(--inset);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 560;
+  transition: border-color 170ms var(--ease), background-color 170ms var(--ease), color 170ms var(--ease);
+}
+
+.focus-preset-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.focus-preset-btn[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--brand) 65%, var(--line));
+  background: var(--brand-fill);
+  color: var(--brand);
+}
+
+.focus-preset-meta {
+  font-size: 11px;
+  opacity: .84;
+  font-variant-numeric: tabular-nums;
+}
+
+.atlas-timer-face[data-phase='break'] img {
+  opacity: .72;
+  filter: hue-rotate(-55deg) saturate(.95) brightness(1.08);
+}
+
+.atlas-timer-face[data-phase='break'][data-running='true'] img {
+  opacity: .92;
+  filter: hue-rotate(-55deg) saturate(1.02) brightness(1.12) drop-shadow(0 0 8px color-mix(in srgb, var(--done) 42%, transparent));
+}
+
+:root[data-theme='light'] .atlas-timer-face[data-phase='break'] img {
+  opacity: .66;
+  filter: hue-rotate(115deg) saturate(.68) brightness(.72);
+}
+
+.atlas-timer-face[data-phase='break'] svg {
+  color: var(--done);
+}
+
+.focus-breath-cue {
+  margin-top: 4px;
+  color: var(--done);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+}
+
+.sample-bar span.focus-bar-rest {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--done) 70%, #3b9c8c), var(--done));
+}
+
+.focus-rest-controls {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.focus-rest-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.focus-rest-chip {
+  min-height: 36px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--inset);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 560;
+  transition: border-color 170ms var(--ease), background-color 170ms var(--ease), color 170ms var(--ease);
+}
+
+.focus-rest-chip:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.focus-rest-chip[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--done) 58%, var(--line));
+  background: var(--done-fill);
+  color: var(--done);
+}
+
+.focus-duration-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.focus-duration-pill {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  transition: border-color 170ms var(--ease), background-color 170ms var(--ease), color 170ms var(--ease);
+}
+
+.focus-duration-pill:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.focus-duration-pill[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--done) 58%, var(--line));
+  background: var(--done-fill);
+  color: var(--done);
+}
+
+.focus-protocol-card {
+  margin-top: 12px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--done);
+  border-radius: 12px;
+  background: linear-gradient(155deg, color-mix(in srgb, var(--done) 7%, var(--inset)), var(--inset) 75%);
+  text-align: left;
+}
+
+.focus-protocol-card h3 {
+  font-size: 13px;
+  font-weight: 620;
+  color: var(--text);
+}
+
+.focus-protocol-summary {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.focus-protocol-steps {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding-left: 17px;
+  list-style: decimal;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.focus-transition-card {
+  margin-top: 12px;
+  padding: 11px 13px;
+  border: 1px solid color-mix(in srgb, var(--done) 38%, var(--line));
+  border-radius: 12px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--done) 10%, var(--inset)), var(--inset) 78%);
+  text-align: left;
+}
+
+.focus-transition-card p {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.focus-transition-card small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+@media (max-width: 479px) {
+  .focus-preset-btn,
+  .focus-rest-chip {
+    min-height: 40px;
+    padding: 6px 10px;
+  }
+
+  .focus-duration-pill {
+    min-height: 36px;
+    padding: 5px 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .focus-preset-btn,
+  .focus-rest-chip,
+  .focus-duration-pill {
+    transition: none;
+  }
+}

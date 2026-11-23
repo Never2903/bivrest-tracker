@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
-import { ArrowLeft, ChevronLeft, ChevronRight, Grid2X2, Pencil, Plus, Sparkles } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Grid2X2, Pencil, Plus } from 'lucide-react';
 import {
   buildCrownWorlds, countCrownLeaves, CROWN_BRANCHES_PER_PAGE, CROWN_SKILLS_PER_PAGE, CROWN_WORLD_TEMPLATES, CROWN_XP, crownPrerequisite, findCrownNode, findCrownSkill, getCrownSkillSphere, skillCountLabel,
   type CrownBranch, type CrownLeaf, type CrownWorld, type WorldId,
@@ -10,6 +10,7 @@ import { createSkillRecord, useApexStore } from '../../store/useApexStore';
 import type { Skill, SkillDraft, SkillTarget } from '../../types/apex';
 import { useToday } from '../../utils/useToday';
 import { CreateTaskModal } from '../timeline/CreateTaskModal';
+import { MimirWellSigil } from '../ui/NorseSigils';
 import { SkillMatrix } from './SkillMatrix';
 import { SkillDetailModal } from './SkillDetailModal';
 import { CrownOverview, CrownWorldMap } from './CrownMaps';
@@ -360,7 +361,7 @@ export function CrownTree() {
               <CrownInsightCard key={leaf?.id ?? 'empty'} world={world} branch={branch} leaf={leaf} skill={skill} prerequisite={requirement}
                 levelUp={worldLevelUp?.skillId === skill?.id ? worldLevelUp : undefined} onOpen={revealDetail}
                 onSelectPrerequisite={requirement ? jumpToPrerequisite : undefined} />
-              {leaf && <div className="crown-item-actions"><button type="button" className="action action-small" onClick={editSelected}><Pencil size={15} aria-hidden="true" /> Редактировать</button><button type="button" className="action action-small action-violet" onClick={analyzeSelected}><Sparkles size={15} aria-hidden="true" /> GPT</button></div>}
+              {leaf && <div className="crown-item-actions"><button type="button" className="action action-small" onClick={editSelected}><Pencil size={15} aria-hidden="true" /> Редактировать</button><button type="button" className="action action-small action-violet" onClick={analyzeSelected}><MimirWellSigil size={15} /> ИИ</button></div>}
             </div>
           </section>
         )}
@@ -373,7 +374,7 @@ export function CrownTree() {
                 <button type="button" onClick={leaveDetail}>{branch?.title}</button>
               </nav>
               <Star className="crown-detail-title-star" /><h1 ref={titleRef} tabIndex={-1}>{leaf.title}</h1><p>{leaf.description || 'Формат практики пока не задан.'}</p>
-              <div className="crown-item-actions"><button type="button" className="action action-small" onClick={editSelected}><Pencil size={15} aria-hidden="true" /> Редактировать навык</button><button type="button" className="action action-small action-violet" onClick={analyzeSelected}><Sparkles size={15} aria-hidden="true" /> Разобрать с ИИ</button></div>
+              <div className="crown-item-actions"><button type="button" className="action action-small" onClick={editSelected}><Pencil size={15} aria-hidden="true" /> Редактировать навык</button><button type="button" className="action action-small action-violet" onClick={analyzeSelected}><MimirWellSigil size={15} /> Разобрать с ИИ</button></div>
             </header>
             <CrownSkillDetail key={leaf.id} narrow={narrow} leaf={leaf} skill={skill} habit={habit} prerequisite={requirement} canOpenStats={Boolean(skill || draft)} levelUp={detailLevelUp}
               burst={feedback.id} message={feedback.text} onPlan={() => { if (!requirement && draft) setDialog('plan'); }}

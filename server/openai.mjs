@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import {
   conversationInput,
+  defaultCustomBaseUrl,
+  defaultCustomModel,
   defaultGeminiModel,
   defaultModel,
+  defaultNvidiaBaseUrl,
+  defaultNvidiaModel,
   defaultOpenRouterModel,
   defaultSyntxBaseUrl,
   defaultSyntxModel,
@@ -57,6 +61,13 @@ async function getChatGptModel(credentials, fetchImpl, signal) {
   return { slug: credentials.model };
 }
 
+const gatewayConfigKeys = {
+  openrouter: { modelKey: 'openRouterModel' },
+  nvidia: { modelKey: 'nvidiaModel', urlKey: 'nvidiaBaseUrl', exampleUrl: defaultNvidiaBaseUrl },
+  syntx: { modelKey: 'syntxModel', urlKey: 'syntxBaseUrl', exampleUrl: defaultSyntxBaseUrl },
+  custom: { modelKey: 'customModel', urlKey: 'customBaseUrl', exampleUrl: defaultCustomBaseUrl },
+};
+
 export function openAiMiddleware({
   apiKey,
   model: rawModel,
@@ -64,9 +75,15 @@ export function openAiMiddleware({
   geminiModel: rawGeminiModel,
   openRouterApiKey,
   openRouterModel: rawOpenRouterModel,
+  nvidiaApiKey,
+  nvidiaModel: rawNvidiaModel,
+  nvidiaBaseUrl: rawNvidiaBaseUrl,
   syntxApiKey,
   syntxModel: rawSyntxModel,
   syntxBaseUrl: rawSyntxBaseUrl,
+  customApiKey,
+  customModel: rawCustomModel,
+  customBaseUrl: rawCustomBaseUrl,
   root = process.cwd(),
   fetchImpl = fetch,
 } = {}) {
@@ -74,16 +91,23 @@ export function openAiMiddleware({
     openai: validKey(apiKey, 'openai'),
     gemini: validKey(geminiApiKey, 'gemini'),
     openrouter: validKey(openRouterApiKey, 'openrouter'),
+    nvidia: validKey(nvidiaApiKey, 'nvidia'),
     syntx: validKey(syntxApiKey, 'syntx'),
+    custom: validKey(customApiKey, 'custom'),
   };
   const model = normalizeModel(rawModel, 'gpt', defaultModel);
   const geminiModel = normalizeModel(rawGeminiModel, 'gemini', defaultGeminiModel);
   const openRouterModel = normalizeFreeModel(rawOpenRouterModel, defaultOpenRouterModel);
+  const nvidiaModel = normalizeFreeModel(rawNvidiaModel, defaultNvidiaModel);
+  const nvidiaBaseUrl = normalizeBaseUrl(rawNvidiaBaseUrl, defaultNvidiaBaseUrl) ?? defaultNvidiaBaseUrl;
   const syntxModel = normalizeFreeModel(rawSyntxModel, defaultSyntxModel);
   const syntxBaseUrl = normalizeBaseUrl(rawSyntxBaseUrl, defaultSyntxBaseUrl) ?? defaultSyntxBaseUrl;
+  const customModel = normalizeFreeModel(rawCustomModel, defaultCustomModel);
+  const customBaseUrl = normalizeBaseUrl(rawCustomBaseUrl, defaultCustomBaseUrl) ?? defaultCustomBaseUrl;
   const chatgpt = chatGptAuth({ root, fetchImpl });
   const sessions = new Map();
   let activeRequests = 0;
+  let resolvedDefaultGeminiModel;
 
   async function handle(request, response, path) {
     if (!permittedOrigin(request)) return reply(response, 403, { error: 'Помощник доступен только из локального приложения.' });
@@ -109,11 +133,15 @@ export function openAiMiddleware({
       return entry;
     }
     const activeModels = () => ({
-      gemini: entry?.config.geminiModel ?? entry?.resolvedGeminiModel ?? geminiModel,
+      gemini: entry?.config.geminiModel ?? entry?.resolvedGeminiModel ?? resolvedDefaultGeminiModel ?? geminiModel,
       openrouter: entry?.config.openRouterModel ?? openRouterModel,
+      nvidia: entry?.config.nvidiaModel ?? nvidiaModel,
       syntx: entry?.config.syntxModel ?? syntxModel,
+      custom: entry?.config.customModel ?? customModel,
     });
+    const activeNvidiaBaseUrl = () => entry?.config.nvidiaBaseUrl ?? nvidiaBaseUrl;
     const activeSyntxBaseUrl = () => entry?.config.syntxBaseUrl ?? syntxBaseUrl;
+    const activeCustomBaseUrl = () => entry?.config.customBaseUrl ?? customBaseUrl;
     const status = () => {
       const keyMode = (provider) => entry?.keys[provider] ? 'session' : configured[provider] ? 'environment' : 'none';
       const plan = entry?.chatgpt;
@@ -122,12 +150,16 @@ export function openAiMiddleware({
         openai: keyMode('openai'),
         gemini: keyMode('gemini'),
         openrouter: keyMode('openrouter'),
+        nvidia: keyMode('nvidia'),
         syntx: keyMode('syntx'),
+        custom: keyMode('custom'),
         chatgpt: plan?.credentials ? 'session' : plan?.pending ? 'pending' : 'none',
         email: plan?.credentials?.email,
         chatgptIssue: plan?.issue,
         models: activeModels(),
+        nvidiaBaseUrl: activeNvidiaBaseUrl(),
         syntxBaseUrl: activeSyntxBaseUrl(),
+        customBaseUrl: activeCustomBaseUrl(),
       };
     };
     if (path === `${endpoint}/chatgpt`) {
@@ -151,17 +183,16 @@ export function openAiMiddleware({
       const body = request.method === 'POST' ? await readJson(request) : null;
       const provider = new URL(request.url, 'http://localhost').searchParams.get('provider') ?? body?.provider ?? 'openai';
       if (!keyProviders.includes(provider)) return reply(response, 400, { error: 'Неизвестный поставщик.' });
+      const gatewayMeta = gatewayConfigKeys[provider];
       if (request.method === 'DELETE') {
         if (entry) {
           delete entry.keys[provider];
           if (provider === 'gemini') {
             delete entry.config.geminiModel;
             delete entry.resolvedGeminiModel;
-          }
-          if (provider === 'openrouter') delete entry.config.openRouterModel;
-          if (provider === 'syntx') {
-            delete entry.config.syntxModel;
-            delete entry.config.syntxBaseUrl;
+          } else if (gatewayMeta) {
+            delete entry.config[gatewayMeta.modelKey];
+            if (gatewayMeta.urlKey) delete entry.config[gatewayMeta.urlKey];
           }
         }
         return reply(response, 200, status());
@@ -171,10 +202,10 @@ export function openAiMiddleware({
       if (!key) return reply(response, 400, { error: keyValidationError(body?.key, provider) });
 
       let parsedBaseUrl;
-      if (provider === 'syntx' && typeof body?.baseUrl === 'string' && body.baseUrl.trim()) {
+      if (gatewayMeta?.urlKey && typeof body?.baseUrl === 'string' && body.baseUrl.trim()) {
         parsedBaseUrl = normalizeBaseUrl(body.baseUrl);
         if (!parsedBaseUrl) {
-          return reply(response, 400, { error: 'Укажите корректный HTTPS-адрес Base URL (например, https://api.syntx.ai/v1). Локальные и IP-адреса не поддерживаются.' });
+          return reply(response, 400, { error: `Укажите корректный HTTPS-адрес Base URL (например, ${gatewayMeta.exampleUrl}). Локальные и IP-адреса не поддерживаются.` });
         }
       }
 
@@ -182,8 +213,8 @@ export function openAiMiddleware({
       if (typeof body?.model === 'string' && body.model.trim()) {
         if (provider === 'gemini') {
           chosenModel = normalizeModel(body.model, 'gemini', '');
-          if (!chosenModel) return reply(response, 400, { error: 'Укажите корректное имя модели Gemini (например, gemini-3.8-flash или gemini-2.5-flash).' });
-        } else if (provider === 'openrouter' || provider === 'syntx') {
+          if (!chosenModel) return reply(response, 400, { error: 'Укажите корректное имя модели Gemini (например, gemini-2.5-flash или gemini-2.5-flash-lite).' });
+        } else if (gatewayMeta) {
           chosenModel = normalizeFreeModel(body.model, '');
           if (!chosenModel) return reply(response, 400, { error: 'Укажите корректный идентификатор модели без пробелов.' });
         }
@@ -196,14 +227,13 @@ export function openAiMiddleware({
         delete session.resolvedGeminiModel;
         if (chosenModel) session.config.geminiModel = chosenModel;
         else delete session.config.geminiModel;
-      } else if (provider === 'openrouter') {
-        if (chosenModel) session.config.openRouterModel = chosenModel;
-        else delete session.config.openRouterModel;
-      } else if (provider === 'syntx') {
-        if (chosenModel) session.config.syntxModel = chosenModel;
-        else delete session.config.syntxModel;
-        if (parsedBaseUrl) session.config.syntxBaseUrl = parsedBaseUrl;
-        else delete session.config.syntxBaseUrl;
+      } else if (gatewayMeta) {
+        if (chosenModel) session.config[gatewayMeta.modelKey] = chosenModel;
+        else delete session.config[gatewayMeta.modelKey];
+        if (gatewayMeta.urlKey) {
+          if (parsedBaseUrl) session.config[gatewayMeta.urlKey] = parsedBaseUrl;
+          else delete session.config[gatewayMeta.urlKey];
+        }
       }
       return reply(response, 200, status());
     }
@@ -224,7 +254,7 @@ export function openAiMiddleware({
     const controller = new AbortController();
     const stop = () => controller.abort();
     response.once?.('close', stop);
-    const timer = setTimeout(stop, provider === 'chatgpt' ? 65_000 : provider === 'gemini' ? 45_000 : 35_000);
+    const timer = setTimeout(stop, provider === 'chatgpt' ? 65_000 : 60_000);
     activeRequests += 1;
     try {
       const plan = provider === 'chatgpt';
@@ -251,15 +281,20 @@ export function openAiMiddleware({
         geminiModel: models.gemini,
         customGeminiModel,
         openRouterModel: models.openrouter,
+        nvidiaModel: models.nvidia,
+        nvidiaBaseUrl: activeNvidiaBaseUrl(),
         syntxModel: models.syntx,
         syntxBaseUrl: activeSyntxBaseUrl(),
+        customModel: models.custom,
+        customBaseUrl: activeCustomBaseUrl(),
         referer: request.headers.origin,
         plan,
         fetchImpl,
         signal: controller.signal,
       });
-      if (provider === 'gemini' && !customGeminiModel && result.status === 200 && result.resolvedModel && entry) {
-        entry.resolvedGeminiModel = result.resolvedModel;
+      if (provider === 'gemini' && !customGeminiModel && result.status === 200 && result.resolvedModel) {
+        if (entry) entry.resolvedGeminiModel = result.resolvedModel;
+        else resolvedDefaultGeminiModel = result.resolvedModel;
       }
       return reply(response, result.status, result.payload);
     } catch {

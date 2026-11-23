@@ -1,10 +1,11 @@
 import { createEmptySkills, createEnglishSkill, DEFAULT_SPHERES, ENGLISH_SPHERE } from '../data/defaults.ts';
 import { CROWN_BRANCH_LIMIT, CROWN_WORLD_TEMPLATES, findCrownTemplate, getActiveCrownWorldTemplates, type CrownLayout } from '../data/crownTree.ts';
-import type { DailyCheckIn, DailyReflection, Habit, HabitPlan, HabitWindow, LifeSphere, Skill, TaskBlock, Theme, UserProfile, WeeklyReviewData } from '../types/apex.ts';
+import type { DailyCheckIn, DailyReflection, Habit, HabitChain, HabitPlan, HabitWindow, LifeSphere, Skill, SlipEntry, TaskBlock, Theme, UrgeEntry, UserProfile, WeeklyReviewData } from '../types/apex.ts';
 import { ALL_DAYS, enforcePriorityCap, getTaskPlacement, habitPlanError, isDay, isEffort, MAX_ACTIVE_HABITS } from '../utils/behavior.ts';
+import { MAX_ACTIVE_CHAINS } from '../utils/fetters.ts';
 
 export const STORAGE_KEY = 'apex-os-storage-v1';
-export const DATA_VERSION = 7;
+export const DATA_VERSION = 8;
 
 export interface WorkspaceData {
   spheres: LifeSphere[];
@@ -13,6 +14,7 @@ export interface WorkspaceData {
   detachedSkillXp: Record<string, number>;
   tasks: TaskBlock[];
   habits: Habit[];
+  chains: HabitChain[];
   checkIns: DailyCheckIn[];
   profile: UserProfile;
   weeklyReviews: Record<string, WeeklyReviewData>;
@@ -31,7 +33,7 @@ export function createEmptyWorkspace(theme: Theme = 'dark'): WorkspaceData {
     crownLayout: {},
     detachedSkillXp: {},
     pinnedActivityId: ENGLISH_SPHERE.id,
-    tasks: [], habits: [], checkIns: [], profile: emptyProfile(), weeklyReviews: {}, reflections: {}, theme, isDemo: false,
+    tasks: [], habits: [], chains: [], checkIns: [], profile: emptyProfile(), weeklyReviews: {}, reflections: {}, theme, isDemo: false,
   };
 }
 
@@ -176,6 +178,45 @@ export function normalizeWorkspace(raw: unknown, version: number): WorkspaceData
     };
   });
 
+  const rawChains = Array.isArray(raw.chains) ? raw.chains : [];
+  let activeChainCount = 0;
+  const normalizedChains: HabitChain[] = rawChains.flatMap((entry): HabitChain[] => {
+    if (!isRecord(entry) || !isText(entry.id) || !textValue(entry.title)) return [];
+    const sphereId = spheres.some((sphere) => sphere.id === entry.sphereId) ? entry.sphereId as LifeSphere['id'] : spheres[0]?.id ?? 'personal';
+    const startedAt = isText(entry.startedAt) && Number.isFinite(Date.parse(entry.startedAt)) ? entry.startedAt : new Date().toISOString();
+    const wantsActive = entry.active !== false;
+    const active = wantsActive && activeChainCount < MAX_ACTIVE_CHAINS;
+    if (active) activeChainCount += 1;
+    const urges: UrgeEntry[] = Array.isArray(entry.urges) ? entry.urges.flatMap((item): UrgeEntry[] => {
+      if (!isRecord(item) || !isText(item.id) || !isText(item.at) || !Number.isFinite(Date.parse(item.at))) return [];
+      return [{ id: item.id, at: item.at, excuse: textValue(item.excuse).slice(0, 140), usedTimer: Boolean(item.usedTimer) }];
+    }) : [];
+    const slips: SlipEntry[] = Array.isArray(entry.slips) ? entry.slips.flatMap((item): SlipEntry[] => {
+      if (!isRecord(item) || !isText(item.id) || !isText(item.at) || !Number.isFinite(Date.parse(item.at))) return [];
+      return [{
+        id: item.id,
+        at: item.at,
+        trigger: textValue(item.trigger).slice(0, 140) || 'Срыв',
+        nextStep: textValue(item.nextStep).slice(0, 160) || undefined,
+        previousDays: isAmount(item.previousDays) ? Math.floor(item.previousDays) : 0,
+      }];
+    }) : [];
+    return [{
+      id: entry.id,
+      title: textValue(entry.title).slice(0, 96),
+      replacement: textValue(entry.replacement).slice(0, 160) || 'Сделать 3 глубоких вдоха',
+      sphereId,
+      skillId: isText(entry.skillId) ? entry.skillId : undefined,
+      startedAt,
+      bestStreakDays: isAmount(entry.bestStreakDays) ? Math.floor(entry.bestStreakDays) : 0,
+      active,
+      moneyPerDay: isAmount(entry.moneyPerDay) && entry.moneyPerDay > 0 ? Math.min(100000, entry.moneyPerDay) : undefined,
+      minutesPerDay: isAmount(entry.minutesPerDay) && entry.minutesPerDay > 0 ? Math.min(1440, entry.minutesPerDay) : undefined,
+      urges,
+      slips,
+    }];
+  });
+
   const pinnedActivityId = raw.pinnedActivityId === undefined ? ENGLISH_SPHERE.id : raw.pinnedActivityId;
   return {
     spheres, skills, crownLayout, detachedSkillXp, profile, weeklyReviews, reflections,
@@ -183,6 +224,7 @@ export function normalizeWorkspace(raw: unknown, version: number): WorkspaceData
     theme: raw.theme === 'light' || raw.theme === 'glass' || raw.theme === 'system' ? raw.theme : 'dark',
     isDemo: typeof raw.isDemo === 'boolean' ? raw.isDemo : version < 3 && profile.name === 'Артем Ковалев' && habits.some((habit) => habit.id === 'habit-wakeup'),
     habits: normalizedHabits,
+    chains: normalizedChains,
     tasks: enforcePriorityCap(tasks.map((task) => ({
       ...task,
       placement: task.placement === 'day' || task.placement === 'backlog' ? task.placement : getTaskPlacement({ ...task, placement: undefined }),
@@ -197,6 +239,6 @@ export function normalizeWorkspace(raw: unknown, version: number): WorkspaceData
 }
 
 export function selectWorkspace(state: WorkspaceData): WorkspaceData {
-  const { spheres, skills, crownLayout, detachedSkillXp, tasks, habits, checkIns, profile, weeklyReviews, reflections, pinnedActivityId, theme, isDemo } = state;
-  return { spheres, skills, crownLayout, detachedSkillXp, tasks, habits, checkIns, profile, weeklyReviews, reflections, pinnedActivityId, theme, isDemo };
+  const { spheres, skills, crownLayout, detachedSkillXp, tasks, habits, chains, checkIns, profile, weeklyReviews, reflections, pinnedActivityId, theme, isDemo } = state;
+  return { spheres, skills, crownLayout, detachedSkillXp, tasks, habits, chains, checkIns, profile, weeklyReviews, reflections, pinnedActivityId, theme, isDemo };
 }

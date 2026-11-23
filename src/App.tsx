@@ -25,6 +25,7 @@ export const App: React.FC = () => {
   const setCommandPaletteOpen = useApexStore((s) => s.setCommandPaletteOpen);
   const isSettingsOpen = useApexStore((s) => s.isSettingsOpen);
   const hasActiveFocusTask = useApexStore((s) => Boolean(s.activeFocusTaskId));
+  const hasActiveRestSession = useApexStore((s) => Boolean(s.activeRestSession));
   const isAssistantOpen = useApexStore((s) => Boolean(s.assistant));
   const theme = useApexStore((state) => state.theme);
   const { phase, scope, canEdit } = useCloudStatus();
@@ -45,7 +46,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     function openLinkedScreen() {
-      if (window.location.hash === '#gjallarhorn') setActiveScreen('habits');
+      if (window.location.hash === '#gjallarhorn' || window.location.hash === '#fetters') setActiveScreen('habits');
       if (window.location.hash === '#bivrest-tracker') setActiveScreen('dashboard');
     }
     openLinkedScreen();
@@ -145,7 +146,7 @@ export const App: React.FC = () => {
         <Suspense fallback={null}>
           {paletteMounted && <CommandPalette />}
           {isSettingsOpen && <SettingsModal />}
-          {(hasActiveFocusTask || (canEdit && hasPendingFocusSession)) && <FocusTimerOverlay />}
+          {(hasActiveFocusTask || hasActiveRestSession || (canEdit && hasPendingFocusSession)) && <FocusTimerOverlay />}
           {isAssistantOpen && <AssistantDialog />}
         </Suspense>
         <Notice />

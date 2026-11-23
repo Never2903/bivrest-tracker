@@ -98,6 +98,38 @@ export interface Habit {
   windows?: HabitWindow[];
 }
 
+export interface UrgeEntry {
+  id: string;
+  at: string;
+  excuse: string;
+  usedTimer: boolean;
+}
+
+export interface SlipEntry {
+  id: string;
+  at: string;
+  trigger: string;
+  nextStep?: string;
+  previousDays: number;
+}
+
+export interface HabitChain {
+  id: string;
+  title: string;
+  replacement: string;
+  sphereId: SphereId;
+  skillId?: string;
+  startedAt: string;
+  bestStreakDays: number;
+  active: boolean;
+  moneyPerDay?: number;
+  minutesPerDay?: number;
+  urges: UrgeEntry[];
+  slips: SlipEntry[];
+}
+
+export type HabitChainDraft = Pick<HabitChain, 'title' | 'replacement' | 'sphereId' | 'skillId' | 'active' | 'moneyPerDay' | 'minutesPerDay'>;
+
 export interface DailyCheckIn {
   date: string; // YYYY-MM-DD
   energy?: number;

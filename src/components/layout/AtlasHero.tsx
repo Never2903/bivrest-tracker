@@ -7,6 +7,7 @@ const emblems = { midgard: art.leaves, asgard: art.mountain, alfheim: art.lotus 
 
 interface AtlasHeroProps {
   title: string;
+  headingLevel?: 1 | 2;
   realm: Realm;
   eyebrow: ReactNode;
   subtitle: string;
@@ -14,7 +15,8 @@ interface AtlasHeroProps {
   children?: ReactNode;
 }
 
-export function AtlasHero({ title, realm, eyebrow, subtitle, aside, children }: AtlasHeroProps) {
+export function AtlasHero({ title, headingLevel = 1, realm, eyebrow, subtitle, aside, children }: AtlasHeroProps) {
+  const Heading = headingLevel === 2 ? 'h2' : 'h1';
   return (
     <header className="atlas-hero" data-realm={realm} data-aside={aside != null}>
       <div className="atlas-hero-scene" aria-hidden="true">
@@ -22,7 +24,7 @@ export function AtlasHero({ title, realm, eyebrow, subtitle, aside, children }: 
       </div>
       <div className="atlas-hero-copy">
         <p className="atlas-kicker"><Star />{eyebrow}</p>
-        <h1 className="screen-title">{title}</h1>
+        <Heading className="screen-title">{title}</Heading>
         <p className="atlas-hero-note">{subtitle}</p>
         {children && <div className="atlas-hero-actions">{children}</div>}
       </div>
