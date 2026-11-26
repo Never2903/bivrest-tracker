@@ -3,11 +3,11 @@ import { ArrowRight, CalendarDays, Check, Download, Flame, GitBranch, Sprout } f
 import { getRagnarokCounts, RAGNAROK_SECTIONS, type RagnarokSection } from '../../store/ragnarok';
 import { useApexStore } from '../../store/useApexStore';
 import { useCloudStatus } from '../../sync/cloud';
+import { RagnarokFire, RAGNAROK_BURN_MS } from './RagnarokFire';
 import './ragnarok.css';
 
 const art = `${import.meta.env.BASE_URL}crown/`;
 const confirmationWord = 'РАГНАРЁК';
-const burnDuration = 2550;
 const options = {
   worlds: { label: 'Миры', description: 'Карта и ветви Иггдрасиля. Добавленные навыки останутся в библиотеке.', icon: GitBranch },
   schedule: { label: 'Расписание', description: 'Все задачи, включая «На потом», и время фокуса по ним.', icon: CalendarDays },
@@ -37,7 +37,7 @@ export function RagnarokSettings({ scope, onBackup, backupStatus, onClose }: { s
   useEffect(() => {
     if (stage !== 'intro') focus.current?.focus();
     if (stage !== 'burning') return;
-    const timer = window.setTimeout(() => setStage('done'), burnDuration);
+    const timer = window.setTimeout(() => setStage('done'), RAGNAROK_BURN_MS);
     return () => window.clearTimeout(timer);
   }, [stage]);
 
@@ -152,15 +152,14 @@ export function RagnarokSettings({ scope, onBackup, backupStatus, onClose }: { s
 
   return (
     <section className="ragnarok-scene ragnarok-finale" data-stage={stage} aria-labelledby="ragnarok-title">
-      <div className="ragnarok-embers" aria-hidden="true">
-        {stage === 'burning' && Array.from({ length: 28 }, (_, index) => <i key={index} style={{
-          '--x': `${(index * 37) % 100}%`, '--delay': `${(index * 107) % 720}ms`, '--drift': `${((index * 23) % 130) - 65}px`, '--size': `${2 + (index * 11) % 4}px`,
-        } as CSSProperties} />)}
-      </div>
+      {stage === 'burning' && <RagnarokFire />}
       <h3 id="ragnarok-title" className="ragnarok-title" tabIndex={-1} ref={(element) => { focus.current = element; }}>Рагнарёк</h3>
       <ul className="ragnarok-remnants" aria-label="Разделы, выбранные для сброса">
-        {removed.map((section, index) => <li key={section} style={{ '--delay': `${index * 150}ms` } as CSSProperties}>
-          <span className="ragnarok-burning-medal"><RagnarokMedal section={section} /></span>
+        {removed.map((section, index) => <li key={section} style={{ '--delay': `${(removed.length - 1 - index) * 180}ms` } as CSSProperties}>
+          <span className="ragnarok-burning-medal">
+            <span className="ragnarok-ash"><RagnarokMedal section={section} /></span>
+            {stage === 'burning' && <span className="ragnarok-unburned"><RagnarokMedal section={section} /></span>}
+          </span>
           <span className="ragnarok-remnant-name">{stage === 'done' && <Check size={17} aria-hidden="true" />} {options[section].label}</span>
         </li>)}
       </ul>

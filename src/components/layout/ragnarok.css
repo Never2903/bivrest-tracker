@@ -177,52 +177,30 @@
   min-height: clamp(360px, 48vw, 490px);
   background: linear-gradient(#0b10163b, #0c10161a 45%, #0c101691), url('/crown/ragnarok-fire.webp') center 37% / cover;
 }
+.ragnarok-finale :is(.ragnarok-title, .ragnarok-remnant-name, .ragnarok-finale-status, .ragnarok-actions) { position: relative; z-index: 2; }
 .ragnarok-finale .ragnarok-title { font-size: clamp(35px, 4vw, 57px); }
 .ragnarok-remnants { display: flex; align-items: center; justify-content: center; gap: clamp(9px, 5vw, 65px); padding: 13px 0; }
 .ragnarok-remnants li { display: grid; justify-items: center; gap: 10px; min-width: 0; }
 .ragnarok-remnants .ragnarok-medal { width: clamp(50px, 14vw, 155px); }
-.ragnarok-burning-medal { position: relative; display: block; }
+.ragnarok-burning-medal { position: relative; display: grid; }
+.ragnarok-burning-medal > span { grid-area: 1 / 1; }
+.ragnarok-ash { filter: grayscale(.85) brightness(.53); }
+.ragnarok-unburned { animation: ragnarok-char 1470ms calc(1070ms + var(--delay, 0ms)) ease-in-out both; }
 .ragnarok-remnant-name { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid #bb845a; border-radius: 20px; background: #1d1714e8; font: 700 clamp(13px, 2vw, 23px)/1.2 var(--rag-serif); }
 .ragnarok-finale-status { position: relative; width: fit-content; justify-self: center; padding: 6px clamp(8px, 2vw, 19px); color: #fff0d4; background: #1c1513e8; border-block: 1px solid #c27e52; font-size: clamp(15px, 2vw, 22px); font-weight: 680; text-align: center; }
 .ragnarok-finale .ragnarok-actions { min-height: 44px; margin-top: 14px; }
-.ragnarok-finale[data-stage='done'] .ragnarok-burning-medal { opacity: .55; filter: saturate(.35); transform: scale(.88); }
-.ragnarok-finale[data-stage='burning'] .ragnarok-burning-medal { animation: ragnarok-consume 2s var(--delay, 0ms) cubic-bezier(.36,.04,.62,.97) both; }
-.ragnarok-finale[data-stage='burning'] .ragnarok-burning-medal::after {
-  content: '';
+.ragnarok-fire {
   position: absolute;
-  inset: -15%;
-  border-radius: 50%;
-  border: 2px solid #ffb370;
-  box-shadow: 0 0 27px #ffe2a9ce, inset 0 0 18px #f05224;
-  animation: ragnarok-heat 1.3s var(--delay, 0ms) ease-out both;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
-.ragnarok-embers { position: absolute; inset: 0; pointer-events: none; }
-.ragnarok-embers i {
-  position: absolute;
-  bottom: 15%;
-  left: var(--x);
-  width: var(--size);
-  height: var(--size);
-  border-radius: 50%;
-  background: #ffc46e;
-  box-shadow: 0 0 7px 1px #fa682a;
-  animation: ragnarok-ember 1.7s var(--delay) ease-out both;
-}
-@keyframes ragnarok-ember {
-  0% { opacity: 0; transform: translate(0, 0) scale(.5); }
-  27% { opacity: .95; }
-  100% { opacity: 0; transform: translate(var(--drift), -240px) scale(.2); }
-}
-@keyframes ragnarok-consume {
-  0% { opacity: 1; transform: scale(1); }
-  34% { opacity: 1; filter: brightness(1.85) saturate(1.35) drop-shadow(0 0 18px #ff7b32); transform: scale(1.08); }
-  75% { opacity: .18; filter: brightness(.7) saturate(.45); transform: translateY(-10px) scale(.8); }
-  100% { opacity: .55; filter: saturate(.35); transform: scale(.88); }
-}
-@keyframes ragnarok-heat {
-  0% { opacity: 0; transform: scale(.72); }
-  36% { opacity: .78; }
-  100% { opacity: 0; transform: scale(1.55); }
+@keyframes ragnarok-char {
+  0% { clip-path: polygon(0 0, 100% 0, 100% 100%, 83% 100%, 65% 100%, 44% 100%, 21% 100%, 0 100%); }
+  50% { clip-path: polygon(0 0, 100% 0, 100% 57%, 83% 38%, 65% 50%, 44% 27%, 21% 55%, 0 39%); }
+  100% { clip-path: polygon(0 0, 100% 0, 100% 0, 83% 0, 65% 0, 44% 0, 21% 0, 0 0); }
 }
 @keyframes ragnarok-reveal {
   from { opacity: 0; transform: translateY(6px); }
@@ -261,7 +239,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ragnarok-fjord, .ragnarok-scene, .ragnarok-finale[data-stage='burning'] .ragnarok-burning-medal,
-  .ragnarok-finale[data-stage='burning'] .ragnarok-burning-medal::after, .ragnarok-embers i { animation: none; }
+  .ragnarok-fjord, .ragnarok-scene { animation: none; }
+  .ragnarok-fire, .ragnarok-unburned { display: none; }
   .ragnarok-button, .ragnarok-pick { transition: none; }
 }
