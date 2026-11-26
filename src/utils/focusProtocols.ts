@@ -1,3 +1,15 @@
+import type { TaskBlock } from '../types/apex';
+
+export const FOCUS_SESSION_KEY = 'crown-focus-session';
+
+export function discardFocusTaskSession(tasks: Pick<TaskBlock, 'id'>[]) {
+  try {
+    const raw = localStorage.getItem(FOCUS_SESSION_KEY);
+    const id: unknown = raw ? JSON.parse(raw)?.taskId : null;
+    if (tasks.some((task) => task.id === id)) localStorage.removeItem(FOCUS_SESSION_KEY);
+  } catch { /* Storage is unavailable or the session cannot be read. */ }
+}
+
 export type FocusPresetId = 'task' | 'pomodoro' | 'deep' | 'ultradian';
 
 export interface FocusPreset {

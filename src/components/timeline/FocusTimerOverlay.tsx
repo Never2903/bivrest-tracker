@@ -4,6 +4,7 @@ import { useApexStore, type ActiveRestSession } from '../../store/useApexStore';
 import type { TaskBlock } from '../../types/apex';
 import {
   FOCUS_PRESETS,
+  FOCUS_SESSION_KEY,
   getBreakMinutes,
   getBreathingCue,
   getFocusPreset,
@@ -21,8 +22,6 @@ import {
 import { art } from '../skills/crownArt';
 import { Dialog } from '../ui/Dialog';
 import './focusTimer.css';
-
-const FOCUS_SESSION_KEY = 'crown-focus-session';
 
 interface StoredFocusSession {
   taskId: string | null;

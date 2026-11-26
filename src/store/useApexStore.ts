@@ -30,8 +30,9 @@ import {
   replaceHabitSchedule, resolveDay, taskTimeError, type ActionResult,
 } from '../utils/behavior';
 import { getChainElapsed, hasChainSpace, MAX_ACTIVE_CHAINS, URGE_XP_REWARD } from '../utils/fetters';
-import type { RestActivityId } from '../utils/focusProtocols';
+import { discardFocusTaskSession, type RestActivityId } from '../utils/focusProtocols';
 import { createEmptyWorkspace, DATA_VERSION, isActivityXpSource, normalizeWorkspace, selectWorkspace, STORAGE_KEY, type WorkspaceData } from './persistence';
+import { detachWorldSkills, getRagnarokCounts, resetRagnarokData, type RagnarokSection } from './ragnarok';
 
 export interface ActiveRestSession {
   activityId: RestActivityId;
@@ -318,6 +319,7 @@ export interface ApexState extends WorkspaceData {
   // Управление данными (бэкап, сброс, чистый старт)
   resetToDemoData: () => void;
   clearAllData: () => void;
+  applyRagnarok: (sections: readonly RagnarokSection[]) => ActionResult;
   exportBackupJson: () => string;
   importBackupJson: (rawJson: string) => { ok: boolean; error?: string };
 }
@@ -482,17 +484,8 @@ export const useApexStore = create<ApexState>()(
         const worlds = buildCrownWorlds(state.skills.map((skill) => skill.archived ? { ...skill, archived: false } : skill), state.crownLayout);
         const world = worlds.find((item) => item.id === id);
         if (!world) return false;
-        const branchIds = new Set(world.branches.map((branch) => branch.id));
-        const nodeIds = new Map(world.branches.flatMap((branch) => branch.leaves.map((leaf) => [leaf.existingId ?? leaf.id, leaf.id] as const)));
-        const skills = state.skills.map((skill) => {
-          if (skill.crownBranchId !== undefined) {
-            return skill.crownBranchId && branchIds.has(skill.crownBranchId) ? { ...skill, crownBranchId: null } : skill;
-          }
-          const nodeId = nodeIds.get(skill.id);
-          return nodeId ? { ...skill, crownBranchId: null, crownNodeId: skill.crownNodeId ?? nodeId } : skill;
-        });
         set({
-          skills,
+          skills: detachWorldSkills(state.skills, [world]),
           crownLayout: { ...state.crownLayout, [id]: { removed: true, hiddenNodes: state.crownLayout[id]?.hiddenNodes } },
         });
         return true;
@@ -971,6 +964,21 @@ export const useApexStore = create<ApexState>()(
 
       clearAllData: () => {
         set({ ...createEmptyWorkspace(get().theme), activeFocusTaskId: null, activeRestSession: null, habitFocusRequested: false, activeScreen: 'dashboard', skillLevelUps: [], fimbulwinterPreview: false });
+      },
+
+      applyRagnarok: (sections) => {
+        const state = get();
+        const counts = getRagnarokCounts(state);
+        if (!sections.length || sections.some((section) => !counts[section])) return { ok: false, error: 'Данные изменились. Проверьте разделы и повторите сброс.' };
+        const patch = resetRagnarokData(state, sections);
+        set({
+          ...patch,
+          ...(sections.includes('schedule') ? { activeFocusTaskId: null } : {}),
+          ...(sections.includes('skills') ? { skillLevelUps: [], assistant: null } : {}),
+          ...(sections.includes('skills') || sections.includes('worlds') ? { pendingCrownFocus: null } : {}),
+        });
+        if (sections.includes('schedule')) discardFocusTaskSession(state.tasks);
+        return { ok: true };
       },
 
       exportBackupJson: () => {

@@ -7,6 +7,7 @@ import { Notice } from './components/ui/Notice';
 import { useApexStore } from './store/useApexStore';
 import { useCloudStatus } from './sync/cloud';
 import type { ScreenId } from './types/apex';
+import { FOCUS_SESSION_KEY } from './utils/focusProtocols';
 import { useTheme } from './utils/theme';
 
 const CrownTree = lazy(() => import('./components/skills/CrownTree').then(({ CrownTree }) => ({ default: CrownTree })));
@@ -36,7 +37,7 @@ export const App: React.FC = () => {
   const [paletteMounted, setPaletteMounted] = useState(isCommandPaletteOpen);
   const [hasPendingFocusSession] = useState(() => {
     try {
-      return Boolean(localStorage.getItem('crown-focus-session'));
+      return Boolean(localStorage.getItem(FOCUS_SESSION_KEY));
     } catch {
       return false;
     }

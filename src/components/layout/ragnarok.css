@@ -1,0 +1,267 @@
+.ragnarok-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.ragnarok-tabs > [aria-selected='true'] { border-color: var(--brand); background: var(--brand-fill); color: var(--brand); }
+.ragnarok-tab svg { color: #d38453; }
+
+.surface-dialog.ragnarok-dialog {
+  width: min(66rem, calc(100% - 24px));
+  border-color: #9c6545;
+  background: #0c171c;
+  color: #f7e6cb;
+  color-scheme: dark;
+}
+.ragnarok-dialog .dialog-body { padding: clamp(12px, 2vw, 23px); }
+.ragnarok-dialog .dialog-header { margin-bottom: 12px; border-bottom-color: #9b6b4c6e; }
+.ragnarok-dialog .dialog-header .secondary { color: #c2b8ab; }
+.ragnarok-dialog .dialog-header .action-icon { color: #f7e6cb; }
+.ragnarok-dialog .ragnarok-tabs .action { background: #14232b; color: #e8dccb; border-color: #6b635b; }
+.ragnarok-dialog .ragnarok-tabs .ragnarok-tab { color: #ffd49e; border-color: #c38054; background: #513423; }
+.ragnarok-dialog :is(button, input):focus-visible { outline: 2px solid #ffcb89; outline-offset: 3px; }
+
+.ragnarok-fjord, .ragnarok-scene {
+  --rag-ink: #f8e6cb;
+  --rag-muted: #e3c9b2;
+  --rag-serif: Georgia, 'Times New Roman', serif;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid #ac704b;
+  border-radius: 17px;
+  color: var(--rag-ink);
+  box-shadow: inset 0 0 0 3px #261d1e5c, 0 8px 26px #0005;
+  animation: ragnarok-reveal 260ms ease-out both;
+}
+
+.ragnarok-fjord {
+  display: grid;
+  min-height: clamp(330px, 42vw, 485px);
+  align-items: center;
+  padding: clamp(18px, 4vw, 52px);
+  background: linear-gradient(180deg, #09151c58, #08111723 82%), url('/crown/fjord.webp') center 53% / cover;
+}
+.ragnarok-hero {
+  display: grid;
+  grid-template-columns: minmax(0, .85fr) minmax(0, 1.4fr);
+  align-items: center;
+  gap: clamp(15px, 3vw, 32px);
+  padding: clamp(18px, 3vw, 30px);
+  border: 1px solid #d09168;
+  border-radius: 16px;
+  background: linear-gradient(110deg, #101d24c9, #0b161de8), url('/crown/chronicle-slate.webp') center / cover;
+  box-shadow: 0 9px 28px #05090da8;
+}
+.ragnarok-hero > div { padding-left: clamp(14px, 3vw, 34px); border-left: 1px solid #9566478f; }
+.ragnarok-hero-medal { width: min(100%, 248px); margin-inline: auto; filter: drop-shadow(0 8px 12px #020508dc); }
+.ragnarok-title { font: 700 clamp(38px, 5.2vw, 72px)/1.01 var(--rag-serif); margin: 0; color: var(--rag-ink); text-shadow: 0 3px 14px #0009; }
+.ragnarok-title:focus { outline: 0; }
+.ragnarok-hero p { margin: 12px 0 22px; max-width: 39ch; font-size: clamp(14px, 1.55vw, 21px); line-height: 1.36; }
+
+.ragnarok-button {
+  display: inline-flex;
+  min-height: 44px;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 8px 16px;
+  border: 1px solid #aa734f;
+  border-radius: 10px;
+  background: linear-gradient(#212c31, #111b20);
+  color: var(--rag-ink);
+  font-size: 14px;
+  font-weight: 650;
+  text-align: center;
+  line-height: 1.25;
+  box-shadow: inset 0 1px #fff3;
+  transition: box-shadow 180ms ease, border-color 180ms ease, filter 180ms ease, transform 180ms ease;
+}
+.ragnarok-button svg { flex: 0 0 auto; }
+.ragnarok-button:hover:enabled { border-color: #ffc686; box-shadow: inset 0 1px #fff6, 0 0 14px #e4783a42; filter: brightness(1.13); }
+.ragnarok-button:active:enabled { transform: translateY(1px); }
+.ragnarok-button:disabled { opacity: .46; cursor: default; }
+.ragnarok-primary {
+  border-color: #f4a16b;
+  background: linear-gradient(171deg, #b45c2b 0%, #713515 42%, #472415 100%);
+  box-shadow: inset 0 1px #ffdbaf, inset 0 0 13px #fa7c3e4d, 0 3px 13px #692a2266;
+  color: #fff0d9;
+}
+.ragnarok-hero .ragnarok-primary { min-height: 53px; padding-inline: clamp(17px, 2.5vw, 29px); font-size: clamp(16px, 1.75vw, 24px); }
+
+.ragnarok-scene { padding: clamp(17px, 3vw, 35px); background-color: #17191c; }
+.ragnarok-select {
+  background-image: linear-gradient(180deg, #0b1318ed 0%, #0c1619b5 39%, #1a100bdc 100%), url('/crown/ragnarok-fire.webp');
+  background-position: center;
+  background-size: cover;
+}
+.ragnarok-scene-heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px; align-items: flex-start; }
+.ragnarok-scene-heading .ragnarok-title { font-size: clamp(35px, 4vw, 56px); }
+.ragnarok-scene-heading p { color: var(--rag-muted); margin-top: 6px; font-size: clamp(14px, 1.4vw, 17px); }
+
+.ragnarok-picks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(8px, 1.75vw, 19px);
+  min-width: 0;
+  margin-top: 22px;
+}
+.ragnarok-pick {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 9px;
+  padding: clamp(10px, 1.6vw, 18px);
+  min-width: 0;
+  border: 1px solid #ad714562;
+  border-radius: 14px;
+  background: #10191be6;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+}
+.ragnarok-pick:hover, .ragnarok-pick:focus-within { border-color: #dc975e; }
+.ragnarok-pick[data-selected='true'] { border-color: #ef9b61; background-color: #38241bee; box-shadow: inset 0 0 28px #bf561b39, 0 0 14px #d16b323b; }
+.ragnarok-pick[data-empty='true'] { opacity: .5; cursor: default; }
+.ragnarok-pick-name { display: flex; align-items: center; justify-content: center; gap: 7px; color: #ffecd2; font: 700 clamp(15px, 2vw, 23px)/1.18 var(--rag-serif); }
+.ragnarok-pick input { flex: 0 0 auto; width: 16px; height: 16px; accent-color: #efaa75; }
+.ragnarok-count { color: #edac77; font-size: 12px; line-height: 1.1; border: 1px solid #a47755; border-radius: 20px; padding: 3px 6px; }
+.ragnarok-pick-description { max-width: 29ch; color: var(--rag-muted); font-size: 13px; line-height: 1.4; }
+.ragnarok-medal {
+  position: relative;
+  display: grid;
+  width: clamp(67px, 12vw, 135px);
+  max-width: 100%;
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 50%;
+  color: #eec892;
+  background: linear-gradient(150deg, #522c17ce, #171312 72%), url('/crown/chronicle-slate.webp') center / cover;
+  box-shadow: 0 3px 14px #000a, inset 0 0 13px #e57a304d;
+}
+.ragnarok-medal img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ragnarok-medal svg { width: 46%; height: 46%; filter: drop-shadow(0 2px 2px #050607) drop-shadow(0 0 6px #f38e46b0); }
+
+.ragnarok-empty { display: grid; min-height: 170px; place-items: center; text-align: center; color: var(--rag-muted); }
+.ragnarok-feedback { color: #ffe1af; margin-top: 9px; font-size: 13px; }
+.ragnarok-feedback[role='alert'] { color: #ffbba6; }
+.ragnarok-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px 10px; margin-top: 20px; }
+.ragnarok-actions .ragnarok-button:first-child { margin-right: auto; }
+
+.ragnarok-confirm {
+  background-image: linear-gradient(90deg, #0b1417fa 0%, #0c1517d9 35%, #0c141749 65%, #0c12161a 100%), url('/crown/ragnarok-surtr.webp');
+  background-position: center, right 40%;
+  background-size: cover;
+}
+.ragnarok-corner { position: absolute; z-index: -1; top: 5px; left: 5px; width: 88px; opacity: .65; pointer-events: none; }
+.ragnarok-corner-right { left: auto; right: 5px; transform: scaleX(-1); }
+.ragnarok-confirm-form > :not(.ragnarok-actions) { max-width: 57%; }
+.ragnarok-confirm h4 { margin: 7px 0 8px; font: 650 clamp(25px, 3.2vw, 41px)/1.06 var(--rag-serif); color: var(--rag-ink); }
+.ragnarok-selection { color: #ffdfba; font-size: clamp(15px, 1.8vw, 23px); line-height: 1.35; }
+.ragnarok-divider { height: 15px; margin: 12px 0 10px; background: url('/crown/interlace.webp') center / 100% auto no-repeat; }
+.ragnarok-warning { color: var(--rag-muted); font-size: clamp(14px, 1.4vw, 17px); line-height: 1.45; }
+.ragnarok-field { display: grid; gap: 6px; margin-top: 18px; font-size: 14px; }
+.ragnarok-field strong { color: #ffdaa8; }
+.ragnarok-field input {
+  width: 100%;
+  min-height: 49px;
+  color: #fff0da;
+  background: #0e191de9;
+  border: 1px solid #e6a477;
+  border-radius: 9px;
+  padding: 9px 13px;
+  font-size: clamp(17px, 2.3vw, 25px);
+  letter-spacing: .04em;
+}
+
+.ragnarok-finale {
+  display: grid;
+  grid-template-rows: auto 1fr auto auto;
+  min-height: clamp(360px, 48vw, 490px);
+  background: linear-gradient(#0b10163b, #0c10161a 45%, #0c101691), url('/crown/ragnarok-fire.webp') center 37% / cover;
+}
+.ragnarok-finale .ragnarok-title { font-size: clamp(35px, 4vw, 57px); }
+.ragnarok-remnants { display: flex; align-items: center; justify-content: center; gap: clamp(9px, 5vw, 65px); padding: 13px 0; }
+.ragnarok-remnants li { display: grid; justify-items: center; gap: 10px; min-width: 0; }
+.ragnarok-remnants .ragnarok-medal { width: clamp(50px, 14vw, 155px); }
+.ragnarok-burning-medal { position: relative; display: block; }
+.ragnarok-remnant-name { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid #bb845a; border-radius: 20px; background: #1d1714e8; font: 700 clamp(13px, 2vw, 23px)/1.2 var(--rag-serif); }
+.ragnarok-finale-status { position: relative; width: fit-content; justify-self: center; padding: 6px clamp(8px, 2vw, 19px); color: #fff0d4; background: #1c1513e8; border-block: 1px solid #c27e52; font-size: clamp(15px, 2vw, 22px); font-weight: 680; text-align: center; }
+.ragnarok-finale .ragnarok-actions { min-height: 44px; margin-top: 14px; }
+.ragnarok-finale[data-stage='done'] .ragnarok-burning-medal { opacity: .55; filter: saturate(.35); transform: scale(.88); }
+.ragnarok-finale[data-stage='burning'] .ragnarok-burning-medal { animation: ragnarok-consume 2s var(--delay, 0ms) cubic-bezier(.36,.04,.62,.97) both; }
+.ragnarok-finale[data-stage='burning'] .ragnarok-burning-medal::after {
+  content: '';
+  position: absolute;
+  inset: -15%;
+  border-radius: 50%;
+  border: 2px solid #ffb370;
+  box-shadow: 0 0 27px #ffe2a9ce, inset 0 0 18px #f05224;
+  animation: ragnarok-heat 1.3s var(--delay, 0ms) ease-out both;
+}
+.ragnarok-embers { position: absolute; inset: 0; pointer-events: none; }
+.ragnarok-embers i {
+  position: absolute;
+  bottom: 15%;
+  left: var(--x);
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: #ffc46e;
+  box-shadow: 0 0 7px 1px #fa682a;
+  animation: ragnarok-ember 1.7s var(--delay) ease-out both;
+}
+@keyframes ragnarok-ember {
+  0% { opacity: 0; transform: translate(0, 0) scale(.5); }
+  27% { opacity: .95; }
+  100% { opacity: 0; transform: translate(var(--drift), -240px) scale(.2); }
+}
+@keyframes ragnarok-consume {
+  0% { opacity: 1; transform: scale(1); }
+  34% { opacity: 1; filter: brightness(1.85) saturate(1.35) drop-shadow(0 0 18px #ff7b32); transform: scale(1.08); }
+  75% { opacity: .18; filter: brightness(.7) saturate(.45); transform: translateY(-10px) scale(.8); }
+  100% { opacity: .55; filter: saturate(.35); transform: scale(.88); }
+}
+@keyframes ragnarok-heat {
+  0% { opacity: 0; transform: scale(.72); }
+  36% { opacity: .78; }
+  100% { opacity: 0; transform: scale(1.55); }
+}
+@keyframes ragnarok-reveal {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 670px) {
+  .ragnarok-fjord { padding: 14px; }
+  .ragnarok-fjord, .ragnarok-scene { border-radius: 12px; }
+  .ragnarok-hero { padding: 15px; }
+  .ragnarok-confirm {
+    padding-top: clamp(137px, 34vw, 210px);
+    background-image: linear-gradient(180deg, #0c141700, #0c14175c 23%, #0c1417 43%), url('/crown/ragnarok-surtr.webp');
+    background-position: top center, right top;
+    background-repeat: no-repeat;
+    background-size: cover, auto clamp(250px, 62vw, 395px);
+  }
+  .ragnarok-confirm-form > :not(.ragnarok-actions) { max-width: none; }
+  .ragnarok-finale { background-position: 63% center; }
+  .ragnarok-finale .ragnarok-remnants { gap: 8px; }
+  .ragnarok-remnant-name { padding-inline: 7px; }
+}
+@media (max-width: 480px) {
+  .ragnarok-hero { grid-template-columns: 1fr; text-align: center; gap: 7px; }
+  .ragnarok-hero-medal { width: min(51%, 165px); }
+  .ragnarok-hero > div { border: 0; padding: 0; }
+  .ragnarok-hero p { margin-block: 10px 15px; }
+  .ragnarok-picks { grid-template-columns: 1fr; margin-top: 15px; }
+  .ragnarok-pick { grid-template-columns: 48px minmax(0, 1fr); justify-items: start; gap: 4px 9px; text-align: left; }
+  .ragnarok-pick > .ragnarok-medal { grid-row: span 2; align-self: center; }
+  .ragnarok-pick-name { font-size: 19px; }
+  .ragnarok-pick-description { max-width: none; font-size: 12px; }
+  .ragnarok-remnant-name svg { display: none; }
+  .ragnarok-button { padding-inline: 10px; }
+  .ragnarok-actions .ragnarok-button:first-child { margin-right: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ragnarok-fjord, .ragnarok-scene, .ragnarok-finale[data-stage='burning'] .ragnarok-burning-medal,
+  .ragnarok-finale[data-stage='burning'] .ragnarok-burning-medal::after, .ragnarok-embers i { animation: none; }
+  .ragnarok-button, .ragnarok-pick { transition: none; }
+}

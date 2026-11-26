@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { BookOpen, Check, ChevronDown, Download, Monitor, Plus, Upload } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, Download, Flame, Monitor, Plus, SlidersHorizontal, Upload } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
 import { useCloudStatus } from '../../sync/cloud';
 import type { Theme } from '../../types/apex';
@@ -8,6 +8,7 @@ import { Dialog } from '../ui/Dialog';
 import { AVAILABLE_ICON_NAMES } from '../ui/DynamicIcon';
 import { FimbulwinterSigil } from '../ui/NorseSigils';
 import { CloudSettings } from './CloudSettings';
+import { RagnarokSettings } from './RagnarokSettings';
 
 const themes = [
   { value: 'dark', label: 'Звёздная ночь', mode: 'Тёмная тема', description: 'Чернильно-синее небо и тёплое золото' },
@@ -43,11 +44,13 @@ function Settings({ onClose }: { onClose: () => void }) {
   const skills = useApexStore((state) => state.skills);
   const crownLayout = useApexStore((state) => state.crownLayout);
   const weeklyReviews = useApexStore((state) => state.weeklyReviews);
+  const [tab, setTab] = useState<'general' | 'ragnarok'>('general');
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState<'demo' | 'clear' | 'import' | null>(null);
   const [pending, setPending] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const ragnarok = canEdit && tab === 'ragnarok';
   const hasEntries = Boolean(tasks.length || habits.length || checkIns.length || Object.keys(reflections).length || Object.keys(weeklyReviews).length
     || Object.keys(crownLayout).length || skills.some((item) => item.history.length));
 
@@ -92,8 +95,24 @@ function Settings({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Dialog title="Настройки" description="Синхронизация, оформление и данные." onClose={onClose}>
-      <div className="grid gap-4">
+    <Dialog title="Настройки" description="Синхронизация, оформление и данные." className={ragnarok ? 'ragnarok-dialog' : undefined} onClose={onClose}>
+      {canEdit && <div className="ragnarok-tabs" role="tablist" aria-label="Разделы настроек" onKeyDown={(event) => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === 'Home' || (event.key !== 'End' && ragnarok) ? 'general' : 'ragnarok';
+        setTab(next);
+        event.currentTarget.querySelector<HTMLButtonElement>(`#settings-tab-${next}`)?.focus();
+      }}>
+        <button type="button" className="action action-small" role="tab" id="settings-tab-general" aria-selected={!ragnarok} aria-controls="settings-tab-panel" tabIndex={ragnarok ? -1 : 0} onClick={() => setTab('general')}>
+          <SlidersHorizontal size={16} aria-hidden="true" /> Основные
+        </button>
+        <button type="button" className="action action-small ragnarok-tab" role="tab" id="settings-tab-ragnarok" aria-selected={ragnarok} aria-controls="settings-tab-panel" tabIndex={ragnarok ? 0 : -1} onClick={() => setTab('ragnarok')}>
+          <Flame size={16} aria-hidden="true" /> Рагнарёк
+        </button>
+      </div>}
+      {ragnarok ? <div id="settings-tab-panel" role="tabpanel" aria-labelledby="settings-tab-ragnarok">
+        <RagnarokSettings key={scope} scope={scope} onBackup={download} backupStatus={status} onClose={onClose} />
+      </div> : <div className="grid gap-4" id={canEdit ? 'settings-tab-panel' : undefined} role={canEdit ? 'tabpanel' : undefined} aria-labelledby={canEdit ? 'settings-tab-general' : undefined}>
         <CloudSettings />
         {canEdit && <div key={scope} className="grid gap-4">
         <details className="disclosure quiet-border border-b pb-2">
@@ -184,7 +203,7 @@ function Settings({ onClose }: { onClose: () => void }) {
           <p className="success-text mt-2 text-xs" role="status">{status}</p>
         </details>
         </div>}
-      </div>
+      </div>}
     </Dialog>
   );
 }
