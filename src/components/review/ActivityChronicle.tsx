@@ -19,6 +19,10 @@ function focusTime(seconds: number) {
   return seconds ? formatFocus(seconds) : '0 мин';
 }
 
+function focusMetric(seconds: number) {
+  return focusTime(seconds).replace(/ (?=ч|мин)/g, '\u00a0');
+}
+
 function dayDetail(day: ChronicleDay) {
   const date = formatDayWithWeekday(day.date);
   if (day.future) return `${date} · предстоящий день`;
@@ -114,7 +118,7 @@ export function ActivityChronicle({ tasks, habits, today, weekOffset, earliestOf
         </div>
         <dl className="chronicle-metrics chronicle-edge">
           <div><dt>Активных дней</dt><dd>{period.activeDays}</dd></div>
-          <div><dt>Фокус за 12 нед.</dt><dd className="chronicle-focus">{focusTime(period.totalFocus)}</dd></div>
+          <div><dt>Фокус за 12 нед.</dt><dd className="chronicle-focus">{focusMetric(period.totalFocus)}</dd></div>
           <div><dt>Лучшая серия</dt><dd className="chronicle-streak">{period.bestStreak} <span>{dayNoun(period.bestStreak)}</span></dd></div>
         </dl>
       </header>
@@ -184,7 +188,7 @@ export function ActivityChronicle({ tasks, habits, today, weekOffset, earliestOf
             <dl className="chronicle-metrics">
               <div><dt>Задачи</dt><dd>{selectedWeek.totals.tasks}</dd></div>
               <div><dt>Привычки</dt><dd>{selectedWeek.totals.habits}</dd></div>
-              <div><dt>Фокус</dt><dd className="chronicle-focus">{focusTime(selectedWeek.totals.focusSeconds)}</dd></div>
+              <div><dt>Фокус</dt><dd className="chronicle-focus">{focusMetric(selectedWeek.totals.focusSeconds)}</dd></div>
             </dl>
           </section>
         </div>

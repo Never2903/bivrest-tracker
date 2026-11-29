@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { m, useReducedMotion } from 'framer-motion';
-import { AlarmClock, ArrowLeft, BookOpen, Check, ChevronDown, Hourglass, Link2, Play, Sparkles, Zap } from 'lucide-react';
+import { AlarmClock, ArrowLeft, BookOpen, Check, ChevronDown, Hourglass, Link2, Play, Sparkles, Trash2, Zap } from 'lucide-react';
 import { buildCrownWorlds, findCrownNode } from '../../data/crownTree';
 import { useApexStore } from '../../store/useApexStore';
 import type { Effort, Habit, HabitCue, HabitPlan } from '../../types/apex';
@@ -19,6 +19,7 @@ export function HabitForm({ habit, onClose }: { habit?: Habit; onClose: () => vo
   const skills = useApexStore((state) => state.skills);
   const layout = useApexStore((state) => state.crownLayout);
   const saveHabit = useApexStore((state) => state.saveHabit);
+  const deleteHabit = useApexStore((state) => state.deleteHabit);
   const notify = useApexStore((state) => state.showNotice);
   const worlds = useMemo(() => buildCrownWorlds(skills, layout), [skills, layout]);
   const existing = habit?.plan;
@@ -27,6 +28,7 @@ export function HabitForm({ habit, onClose }: { habit?: Habit; onClose: () => vo
   const [sheet, setSheet] = useState(Boolean(habit));
   const [step, setStep] = useState<1 | 2>(1);
   const [closing, setClosing] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [title, setTitle] = useState(habit?.title ?? '');
   const [identity, setIdentity] = useState(existing?.identityStatement ?? '');
   const [action, setAction] = useState(existing?.action ?? habit?.title ?? '');
@@ -45,6 +47,8 @@ export function HabitForm({ habit, onClose }: { habit?: Habit; onClose: () => vo
   const [active, setActive] = useState(space && (!habit || !existing || isHabitActive(habit)));
   const [error, setError] = useState('');
   const form = useRef<HTMLFormElement>(null);
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  const cancelDeleteButton = useRef<HTMLButtonElement>(null);
   const timer = useRef<number>();
   const cue: HabitCue = cueKind === 'anchor' ? { kind: 'anchor', trigger: anchor } : { kind: 'time', time, location: place };
   const cueReady = cue.kind === 'anchor' ? Boolean(anchor.trim()) : Boolean(time && place.trim());
@@ -55,12 +59,30 @@ export function HabitForm({ habit, onClose }: { habit?: Habit; onClose: () => vo
     form.current?.closest('dialog')?.scrollTo({ top: 0, behavior: 'instant' });
     form.current?.querySelector<HTMLElement>(!sheet && step === 2 ? '[data-cue-focus]' : '[data-initial-focus]')?.focus({ preventScroll: true });
   }, [sheet, step]);
+  useEffect(() => {
+    if (confirmingDelete) cancelDeleteButton.current?.focus();
+  }, [confirmingDelete]);
 
   function dismiss() {
     if (timer.current !== undefined) return;
     if (reduced) { onClose(); return; }
     setClosing(true);
     timer.current = window.setTimeout(onClose, exitDuration);
+  }
+
+  function cancelDelete() {
+    if (closing) return;
+    setConfirmingDelete(false);
+    setError('');
+    requestAnimationFrame(() => deleteButton.current?.focus());
+  }
+
+  function confirmDelete() {
+    if (!habit || closing || timer.current !== undefined) return;
+    const result = deleteHabit(habit.id);
+    if (!result.ok) { setError(result.error); return; }
+    notify('Привычка удалена');
+    dismiss();
   }
 
   function back() {
@@ -100,12 +122,21 @@ export function HabitForm({ habit, onClose }: { habit?: Habit; onClose: () => vo
   }
 
   return (
-    <Dialog title={habit ? 'Настроить привычку' : 'Новая привычка'}
+    <Dialog title={confirmingDelete ? 'Удалить привычку?' : habit ? 'Настроить привычку' : 'Новая привычка'}
+      description={confirmingDelete && habit ? `Привычка «${habit.title}» и её отметки будут удалены. Заработанные XP сохранятся.` : undefined}
       className={`gj-form-dialog ${sheet ? 'gj-sheet' : `gj-wizard gj-wizard-step-${step}`}${closing ? ' gj-dialog-closing' : ''}`}
       style={{ '--gj-exit': `${exitDuration}ms` } as CSSProperties}
       emblem={<img className="gj-form-horn" src={gjArt.horn} alt="" />}
-      onClose={dismiss}>
-      <form ref={form} className="gj-form" onSubmit={submit} onChange={() => { if (error) setError(''); }}>
+      onClose={confirmingDelete ? cancelDelete : dismiss}>
+      {confirmingDelete ? <div className="gj-form">
+        {error && <p className="gj-form-error" role="alert">{error}</p>}
+        <footer className="gj-form-actions">
+          <button ref={cancelDeleteButton} type="button" className="gj-button" disabled={closing} onClick={cancelDelete}>Отмена</button>
+          <button type="button" className="gj-button gj-danger" disabled={closing} onClick={confirmDelete}>
+            <Trash2 size={16} aria-hidden="true" /> Удалить навсегда
+          </button>
+        </footer>
+      </div> : <form ref={form} className="gj-form" onSubmit={submit} onChange={() => { if (error) setError(''); }}>
         <div className="gj-form-meta">
           {!sheet && <ol className="gj-steps" aria-label="Шаги создания">
             <li data-current={step === 1} aria-current={step === 1 ? 'step' : undefined}>
@@ -116,6 +147,9 @@ export function HabitForm({ habit, onClose }: { habit?: Habit; onClose: () => vo
             </li>
           </ol>}
           {!habit && <button type="button" className="gj-text-button" disabled={closing} onClick={changeLayout}>{sheet ? 'По шагам' : 'Все поля'}</button>}
+          {habit && <button ref={deleteButton} type="button" className="gj-button gj-danger" disabled={closing} onClick={() => { setError(''); setConfirmingDelete(true); }}>
+            <Trash2 size={16} aria-hidden="true" /> Удалить привычку
+          </button>}
         </div>
         <m.div className="gj-form-content" key={sheet ? 'all' : step}
           initial={reduced ? false : { opacity: 0, y: 9 }} animate={{ opacity: 1, y: 0 }}
@@ -211,7 +245,7 @@ export function HabitForm({ habit, onClose }: { habit?: Habit; onClose: () => vo
             {lastStep ? habit ? 'Сохранить привычку' : active && space ? 'Создать привычку' : 'Сохранить на потом' : 'Далее'}
           </button>
         </footer>
-      </form>
+      </form>}
     </Dialog>
   );
 }

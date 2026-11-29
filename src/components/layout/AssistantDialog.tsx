@@ -647,13 +647,20 @@ function AssistantChat({ skill, initialPrompt, draftKey, onClose }: { skill?: As
 
           {connections && !authRequired && (
             <div className="mimir-providers" role="group" aria-label="Способ подключения">
-              {providerOrder.map((option) => {
-                const unavailable = option === 'chatgpt' && !supportsChatGpt;
-                return <button type="button" className="mimir-button" key={option} aria-pressed={option === provider}
-                  disabled={setupBusy || Boolean(pending) || unavailable}
-                  title={unavailable ? 'Вход через план ChatGPT недоступен на этом сервере' : undefined}
-                  onClick={() => chooseProvider(option)}>{providers[option]}</button>;
-              })}
+              {providerOrder
+                .filter((option) => supportsChatGpt || option !== 'chatgpt')
+                .map((option) => (
+                  <button
+                    type="button"
+                    className="mimir-button"
+                    key={option}
+                    aria-pressed={option === provider}
+                    disabled={setupBusy || Boolean(pending)}
+                    onClick={() => chooseProvider(option)}
+                  >
+                    {providers[option]}
+                  </button>
+                ))}
             </div>
           )}
           {!chatOpen && error && <p className="mimir-error" role="alert">{error}</p>}
