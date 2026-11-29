@@ -304,6 +304,7 @@ export interface ApexState extends WorkspaceData {
   // Привычки, оковы и чек-ины
   saveHabit: (input: { title: string; sphereId: SphereId; plan: HabitPlan; active: boolean; skillId?: string | null }, id?: string) => ActionResult;
   pauseHabit: (id: string) => void;
+  deleteHabit: (id: string) => ActionResult;
   recordHabit: (id: string, date: string, mark: HabitMark | null) => void;
   saveChain: (input: HabitChainDraft, id?: string) => ActionResult & { chainId?: string };
   deleteChain: (id: string) => void;
@@ -725,10 +726,11 @@ export const useApexStore = create<ApexState>()(
 
       saveHabit: ({ title, sphereId, plan, active, skillId }, id) => {
         const state = get();
+        const current = state.habits.find((habit) => habit.id === id);
+        if (id !== undefined && !current) return { ok: false, error: 'Привычка больше не найдена.' };
         if (!title.trim() || !state.spheres.some((sphere) => sphere.id === sphereId)) return { ok: false, error: 'Укажите название и сферу.' };
         const error = habitPlanError(plan);
         if (error) return { ok: false, error };
-        const current = state.habits.find((habit) => habit.id === id);
         const linked = skillId === undefined ? current?.skillId : skillId;
         const linkedSkill = state.skills.find((item) => item.id === linked && (item.id === current?.skillId || (!item.archived && item.sphereId === sphereId)));
         if (skillId && !linkedSkill) return { ok: false, error: 'Выберите навык из этой сферы.' };
@@ -753,6 +755,18 @@ export const useApexStore = create<ApexState>()(
       },
 
       pauseHabit: (id) => set((state) => ({ habits: state.habits.map((habit) => habit.id === id ? { ...habit, windows: pauseHabitWindows(habit, getTodayISO()) } : habit) })),
+
+      deleteHabit: (id) => {
+        const state = get();
+        const habits = state.habits.filter((habit) => habit.id !== id);
+        if (habits.length === state.habits.length) return { ok: false, error: 'Привычка больше не найдена.' };
+        const prefix = `habit:${id}:`;
+        const detachedSkillXp = Object.fromEntries(Object.entries(state.detachedSkillXp).filter(([sourceId]) => (
+          !sourceId.startsWith(prefix) || !isDay(sourceId.slice(prefix.length))
+        )));
+        set({ habits, detachedSkillXp });
+        return { ok: true };
+      },
 
       recordHabit: (id, date, mark) => {
         const state = get();

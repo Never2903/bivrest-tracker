@@ -89,6 +89,8 @@
   text-shadow: 0 1px 3px #2a170c;
 }
 .gj-primary:hover { filter: brightness(1.13); box-shadow: inset 0 0 16px #ffcd86ef, inset 0 0 2px 1px #fff1d1, 0 0 23px #f4af618c; }
+.gj-button.gj-danger { border-color: #d4877b; color: #ffc4b9; background: #783c3b2b; }
+.gj-button.gj-danger:hover:not(:disabled) { border-color: #ffc4b9; background: #783c3b61; box-shadow: 0 0 15px #cb685331; }
 .gj-text-button, .gj-back { color: var(--gj-gold); min-height: 38px; border-radius: 7px; padding-inline: .36em; }
 .gj-text-button:hover, .gj-back:hover { color: #fff1d1; background-color: #ffe0a319; }
 .gj-text-button { text-decoration: underline; text-decoration-color: #dcb1788c; text-underline-offset: 4px; }
@@ -332,6 +334,7 @@
 .surface-dialog.gj-form-dialog .dialog-header::after { content: none; }
 .gj-form-dialog .dialog-header > div { align-items: center; }
 .gj-form-dialog .dialog-header h2 { margin: 0; font-size: clamp(25px, 2.72vw, 42px); font-weight: 570; letter-spacing: -.029em; line-height: 1.11; }
+.gj-form-dialog .dialog-header .secondary { color: var(--gj-muted); overflow-wrap: anywhere; }
 .gj-form-horn { width: clamp(50px, 6.6vw, 101px); height: auto; flex-shrink: 0; margin-inline-end: .45em; filter: drop-shadow(0 0 9px #ffbb648c); }
 .gj-form-dialog .dialog-header .action-icon { margin-right: -3px; color: #f7f5ee; background: #061621; border: 1px solid var(--gj-hairline); width: 44px; min-height: 44px; flex-basis: 44px; border-radius: 12px; }
 .gj-form-dialog .dialog-header .action-icon:hover { background: #302a219f; }
@@ -340,6 +343,7 @@
 .gj-form-meta { display: flex; align-items: center; justify-content: space-between; gap: 9px; }
 .gj-form-meta:empty { display: none; }
 .gj-form-meta > .gj-text-button { flex: 0 0 auto; font-size: .8rem; }
+.gj-form-meta > .gj-danger { margin-inline-start: auto; font-size: .875rem; }
 .gj-steps { display: flex; flex-wrap: wrap; gap: clamp(6px, 1.2vw, 18px); list-style: none; color: var(--gj-muted); }
 .gj-steps li { display: flex; align-items: center; gap: 7px; font-size: clamp(13px, 1.28vw, 19px); white-space: nowrap; }
 .gj-steps b { font-weight: 540; }
