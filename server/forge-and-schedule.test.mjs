@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createB2BForgePlan, createForgeTechnicalSkills } from '../src/data/nidavellir.ts';
+import { createEmptyWorkspace, DATA_VERSION, isActivityXpSource, normalizeWorkspace } from '../src/store/persistence.ts';
+import { applyFlexibleShift, formatShiftNotice, resolveFlexibleDaySchedule } from '../src/utils/behavior.ts';
+import { getNextForgeStep, getPlanSkillBreakdown, getPlanStats, getStageStats, suggestForgeSlotMinutes } from '../src/utils/forge.ts';
+
+const DAY = '2026-11-30';
+
+function makeTask(id, startTime, durationMinutes, isCompleted = false) {
+  return {
+    id,
+    title: `Task ${id}`,
+    sphereId: 'university',
+    date: DAY,
+    startTime,
+    durationMinutes,
+    xpReward: 20,
+    isCompleted,
+    isBigThree: false,
+    placement: 'day',
+  };
+}
+
+test('Flexible schedule cascades overlapping uncompleted tasks forward and leaves distant tasks untouched', () => {
+  const tasks = [
+    makeTask('a', '09:00', 60),
+    makeTask('b', '10:00', 60),
+    makeTask('c', '11:00', 30),
+    makeTask('d', '15:00', 45),
+  ];
+
+  const res = resolveFlexibleDaySchedule(tasks, DAY, { id: 'a', startTime: '10:00', durationMinutes: 60 });
+  assert.equal(res.ok, true);
+  assert.equal(res.shiftedCount, 2);
+  assert.equal(res.unscheduledCount, 0);
+  assert.equal(res.shifted.get('b'), '11:00');
+  assert.equal(res.shifted.get('c'), '12:00');
+  assert.equal(res.shifted.has('d'), false);
+
+  const updated = applyFlexibleShift(tasks, res.shifted);
+  assert.equal(updated.find((t) => t.id === 'b')?.startTime, '11:00');
+  assert.equal(updated.find((t) => t.id === 'c')?.startTime, '12:00');
+  assert.equal(updated.find((t) => t.id === 'd')?.startTime, '15:00');
+});
+
+test('Flexible schedule pushes adjacent uncompleted task when duration increases', () => {
+  const tasks = [makeTask('a', '10:00', 60), makeTask('b', '11:00', 45)];
+  const res = resolveFlexibleDaySchedule(tasks, DAY, { id: 'a', startTime: '10:00', durationMinutes: 75 });
+  assert.equal(res.ok, true);
+  assert.equal(res.shiftedCount, 1);
+  assert.equal(res.shifted.get('b'), '11:15');
+});
+
+test('Flexible schedule flows shifted tasks around completed blocks without moving completed tasks', () => {
+  const tasks = [
+    makeTask('a', '09:00', 60),
+    makeTask('b', '10:00', 60),
+    makeTask('done', '11:00', 60, true),
+    makeTask('c', '12:00', 30),
+  ];
+
+  const res = resolveFlexibleDaySchedule(tasks, DAY, { id: 'a', startTime: '10:00', durationMinutes: 60 });
+  assert.equal(res.ok, true);
+  assert.equal(res.shifted.get('b'), '12:00');
+  assert.equal(res.shifted.get('c'), '13:00');
+  assert.equal(res.shifted.has('done'), false);
+});
+
+test('Flexible schedule rejects moving directly onto a completed task', () => {
+  const tasks = [makeTask('a', '09:00', 60), makeTask('done', '10:00', 60, true)];
+  const res = resolveFlexibleDaySchedule(tasks, DAY, { id: 'a', startTime: '10:30', durationMinutes: 60 });
+  assert.equal(res.ok, false);
+});
+
+test('Flexible schedule demotes overflowing tasks past 24:00 to flexible day time while keeping shorter later tasks', () => {
+  const tasks = [
+    makeTask('a', '22:00', 60),
+    makeTask('long', '22:30', 90),
+    makeTask('short', '23:30', 30),
+  ];
+
+  const res = resolveFlexibleDaySchedule(tasks, DAY, { id: 'a', startTime: '22:30', durationMinutes: 60 });
+  assert.equal(res.ok, true);
+  assert.equal(res.unscheduledCount, 1);
+  assert.equal(res.shifted.get('long'), undefined);
+  assert.equal(res.shifted.has('long'), true);
+  assert.equal(res.shifted.has('short'), false);
+  assert.equal(formatShiftNotice(0, 1), 'Переведено в гибкое время дня: 1');
+});
+
+test('Persistence v8 -> v9 migration seeds B2B plan and 4 technical skills without duplicating existing skills', () => {
+  const empty = createEmptyWorkspace();
+  const v8Workspace = {
+    ...empty,
+    skills: empty.skills.filter((s) => !s.id.startsWith('skill-ts-') && !s.id.startsWith('skill-backend-') && !s.id.startsWith('skill-sec-') && !s.id.startsWith('skill-devops-')),
+  };
+  delete v8Workspace.forgePlans;
+
+  const migrated = normalizeWorkspace(v8Workspace, 8);
+  assert.equal(migrated.forgePlans.length, 1);
+  assert.equal(migrated.forgePlans[0].stages.length, 4);
+  assert.equal(migrated.forgePlans[0].resources.length, 8);
+
+  const techIds = createForgeTechnicalSkills().map((s) => s.id);
+  for (const id of techIds) {
+    assert.equal(migrated.skills.filter((s) => s.id === id).length, 1);
+  }
+
+  // Re-normalizing at current version with deleted plans keeps empty array
+  const v9EmptyPlans = normalizeWorkspace({ ...migrated, forgePlans: [] }, DATA_VERSION);
+  assert.equal(v9EmptyPlans.forgePlans.length, 0);
+
+  // Unsafe javascript: links are stripped during normalization
+  const withUnsafeLink = normalizeWorkspace({
+    ...migrated,
+    forgePlans: [
+      {
+        ...migrated.forgePlans[0],
+        resources: [
+          {
+            id: 'res-xss',
+            direction: 'Test',
+            title: 'Unsafe',
+            links: [
+              { label: 'Bad', url: 'javascript:alert(1)' },
+              { label: 'Good', url: 'https://zod.dev/' },
+            ],
+            focus: 'test',
+          },
+        ],
+      },
+    ],
+  }, DATA_VERSION);
+  assert.deepEqual(withUnsafeLink.forgePlans[0].resources[0].links, [{ label: 'Good', url: 'https://zod.dev/' }]);
+  assert.equal(isActivityXpSource('forge:plan:step'), true);
+});
+
+test('Forge helper functions compute stats, next step priority, cadence slot minutes, and skill breakdown', () => {
+  const plan = createB2BForgePlan();
+  const initialStats = getPlanStats(plan);
+  assert.equal(initialStats.totalSteps, 32);
+  assert.equal(initialStats.completedSteps, 0);
+  assert.equal(initialStats.percent, 0);
+  assert.equal(initialStats.totalResources, 8);
+
+  // Target date prioritizes an upcoming planned step
+  plan.stages[1].steps[0].targetDate = '2026-12-01';
+  const nextWithDate = getNextForgeStep(plan);
+  assert.equal(nextWithDate?.step.id, plan.stages[1].steps[0].id);
+
+  // Complete first step and verify stats + skill breakdown
+  plan.stages[0].steps[0].isCompleted = true;
+  const stageStats = getStageStats(plan.stages[0]);
+  assert.equal(stageStats.completed, 1);
+  assert.equal(stageStats.total, 9);
+
+  const skills = [...createEmptyWorkspace().skills];
+  const breakdown = getPlanSkillBreakdown(plan, skills);
+  const tsSummary = breakdown.find((item) => item.skill.id === 'skill-ts-react');
+  assert.ok(tsSummary);
+  assert.equal(tsSummary.completedSteps, 1);
+  assert.equal(tsSummary.earnedXp, plan.stages[0].steps[0].xpReward);
+
+  // Weekday (Monday 2026-11-30) vs Weekend (Saturday 2026-12-05)
+  assert.equal(suggestForgeSlotMinutes('2026-11-30', { weekdayMinutes: 120, weekendMinutes: 270, weeklyHoursLabel: '' }, 180), 120);
+  assert.equal(suggestForgeSlotMinutes('2026-12-05', { weekdayMinutes: 120, weekendMinutes: 270, weeklyHoursLabel: '' }, 180), 180);
+});

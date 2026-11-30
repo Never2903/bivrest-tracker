@@ -1,5 +1,5 @@
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { ArrowUpRight, BookOpen, CheckSquare, Flame, GitBranch, Play, Plus, Search, Settings2, Wind } from 'lucide-react';
+import { ArrowUpRight, BookOpen, CheckSquare, Flame, GitBranch, Hammer, Play, Plus, Search, Settings2, Wind } from 'lucide-react';
 import { buildCrownWorlds } from '../../data/crownTree';
 import { useApexStore } from '../../store/useApexStore';
 import { CreateTaskModal } from '../timeline/CreateTaskModal';
@@ -41,6 +41,7 @@ function CommandSearch({ onClose, onCreate }: { onClose: () => void; onCreate: (
   const tasks = useApexStore((state) => state.tasks);
   const habits = useApexStore((state) => state.habits);
   const skills = useApexStore((state) => state.skills);
+  const forgePlans = useApexStore((state) => state.forgePlans);
   const crownLayout = useApexStore((state) => state.crownLayout);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
@@ -103,8 +104,35 @@ function CommandSearch({ onClose, onCreate }: { onClose: () => void; onCreate: (
         action: () => { onClose(); navigate('habits'); },
       }));
 
-    return [...matchedBase, ...matchedTasks, ...matchedSkills, ...matchedHabits].slice(0, 10);
-  }, [focusCrownNode, habits, navigate, onClose, onCreate, openAssistant, openGuide, openRestTimer, openSettings, setActiveFocusTask, tasks, trimmed, worlds]);
+    const matchedForge: PaletteAction[] = forgePlans
+      .filter((plan) => !plan.archived)
+      .flatMap((plan) => [
+        ...plan.stages.flatMap((stage) =>
+          stage.steps
+            .filter((step) => `${step.title} ${stage.title} ${plan.title}`.toLowerCase().includes(trimmed))
+            .map((step) => ({
+              key: `forge-step-${step.id}`,
+              icon: Hammer,
+              label: step.title,
+              subtitle: `${plan.title} · ${stage.title}`,
+              hint: 'Кузница',
+              action: () => { onClose(); navigate('forge'); },
+            })),
+        ),
+        ...plan.resources
+          .filter((res) => `${res.title} ${res.direction}`.toLowerCase().includes(trimmed))
+          .map((res) => ({
+            key: `forge-res-${res.id}`,
+            icon: BookOpen,
+            label: res.title,
+            subtitle: `${plan.title} · ${res.direction}`,
+            hint: 'Ресурс',
+            action: () => { onClose(); navigate('forge'); },
+          })),
+      ]);
+
+    return [...matchedBase, ...matchedTasks, ...matchedForge, ...matchedSkills, ...matchedHabits].slice(0, 12);
+  }, [focusCrownNode, forgePlans, habits, navigate, onClose, onCreate, openAssistant, openGuide, openRestTimer, openSettings, setActiveFocusTask, tasks, trimmed, worlds]);
 
   const activeIndex = Math.min(selected, Math.max(0, actions.length - 1));
 

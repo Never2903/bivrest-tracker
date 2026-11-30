@@ -1,9 +1,14 @@
 import type { ReactNode } from 'react';
 import { art, Star } from '../skills/crownArt';
 
-type Realm = 'dawn' | 'midgard' | 'asgard' | 'alfheim';
+type Realm = 'dawn' | 'midgard' | 'asgard' | 'alfheim' | 'nidavellir';
 
-const emblems = { midgard: art.leaves, asgard: art.mountain, alfheim: art.lotus };
+const emblems = {
+  midgard: art.leaves,
+  asgard: art.mountain,
+  alfheim: art.lotus,
+  nidavellir: art.mjolnir,
+};
 
 interface AtlasHeroProps {
   title: string;

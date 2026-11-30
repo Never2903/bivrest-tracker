@@ -29,6 +29,7 @@ import { ProfileLevelCard } from './ProfileLevelCard';
 import './today.css';
 
 const shortcuts = [
+  { screen: 'forge', title: 'Кузница планов' },
   { screen: 'skills', title: 'Дерево навыков' },
   { screen: 'habits', title: 'Привычки и энергия' },
   { screen: 'review', title: 'Итоги недели' },

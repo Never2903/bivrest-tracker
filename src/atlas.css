@@ -9,6 +9,7 @@
   --atlas-blue: #c2ddff;
   --atlas-green: #afe7cd;
   --atlas-bronze: #edcba6;
+  --atlas-forge: #f2a86b;
   --atlas-light-glow: #3a628340;
 }
 
@@ -19,6 +20,7 @@
   --atlas-blue: #31567d;
   --atlas-green: #3c654f;
   --atlas-bronze: #7d5137;
+  --atlas-forge: #984c20;
   --atlas-light-glow: #c6ab7f37;
 }
 
@@ -29,6 +31,7 @@
   --atlas-blue: #bedaf4;
   --atlas-green: #a5ead3;
   --atlas-bronze: #efccaa;
+  --atlas-forge: #e8b382;
   --atlas-light-glow: #29686057;
 }
 
@@ -88,7 +91,7 @@
 .atlas-brand strong, .atlas-brand small { display: block; }
 .atlas-brand strong { color: var(--text); font-size: clamp(23px, 2.05vw, 32px); font-weight: 520; letter-spacing: -.04em; line-height: 1.02; }
 .atlas-brand small { color: var(--atlas-gold); margin-top: 4px; text-transform: uppercase; letter-spacing: .15em; font-size: 9px; font-weight: 650; }
-.atlas-nav { display: flex; align-self: stretch; gap: clamp(17px, 3vw, 48px); }
+.atlas-nav { display: flex; align-self: stretch; gap: clamp(14px, 2.2vw, 38px); }
 .atlas-nav button { position: relative; display: grid; place-items: center; padding: 0 4px; min-height: 44px; color: var(--muted); border-radius: 6px 6px 0 0; font-size: clamp(14px, 1.22vw, 19px); font-weight: 480; white-space: nowrap; transition: color 170ms var(--ease), background-color 170ms var(--ease); }
 .atlas-nav button svg { display: none; }
 .atlas-nav button:hover { color: var(--text); }
@@ -108,6 +111,7 @@
 :is(.atlas-hero, .atlas-route, .atlas-key-card)[data-realm='midgard'] { --realm: var(--atlas-green); --realm-art-filter: hue-rotate(-60deg) saturate(.85); }
 :is(.atlas-hero, .atlas-route, .atlas-key-card)[data-realm='asgard'] { --realm: var(--atlas-blue); --realm-art-filter: saturate(.8); }
 :is(.atlas-hero, .atlas-route, .atlas-key-card)[data-realm='alfheim'] { --realm: var(--atlas-bronze); --realm-art-filter: hue-rotate(178deg) saturate(.88); }
+:is(.atlas-hero, .atlas-route, .atlas-key-card)[data-realm='nidavellir'] { --realm: var(--atlas-forge); --realm-art-filter: hue-rotate(178deg) saturate(1.05); }
 
 .atlas-hero {
   position: relative;
@@ -129,6 +133,7 @@
 .atlas-hero:not([data-realm='dawn']) .screen-title { font-size: clamp(2.25rem, 4.1vw, 4.15rem); }
 :root:not([data-theme='light']) .atlas-hero[data-realm='midgard'] { --primary: #bef1dc; --primary-shade: #8bcbb1; --on-primary: #0b2119; }
 :root:not([data-theme='light']) .atlas-hero[data-realm='asgard'] { --primary: #d3e8ff; --primary-shade: #9abbdf; --on-primary: #0c1d2e; }
+:root:not([data-theme='light']) .atlas-hero[data-realm='nidavellir'] { --primary: #ffd4a3; --primary-shade: #d98d4e; --on-primary: #241205; }
 .atlas-hero::after {
   content: '';
   position: absolute;
@@ -248,8 +253,8 @@
   .atlas-header-inner { grid-template-columns: minmax(0, 1fr) auto; }
   .atlas-brand .crown-star { width: 41px; margin-inline: -4px -3px; }
   .atlas-brand small { margin-top: 3px; font-size: 8px; }
-  .atlas-nav { position: fixed; inset: auto 0 0; z-index: 4; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; padding: 4px max(8px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); background: var(--rail); border-top: 1px solid var(--line); }
-  .atlas-nav button { gap: 2px; grid-template-rows: auto auto; align-content: center; min-height: 48px; padding-inline: 1px; border-radius: 10px; font-size: 10px; line-height: 1.2; }
+  .atlas-nav { position: fixed; inset: auto 0 0; z-index: 4; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; padding: 4px max(4px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left)); background: var(--rail); border-top: 1px solid var(--line); }
+  .atlas-nav button { gap: 2px; grid-template-rows: auto auto; align-content: center; min-height: 48px; padding-inline: 1px; border-radius: 10px; font-size: 9.5px; line-height: 1.2; }
   .atlas-nav button svg { display: block; }
   .atlas-nav button[aria-current='page'] { background: var(--brand-fill); }
   .atlas-nav button[aria-current='page']::after { inset: 0 29% auto; height: 1px; }

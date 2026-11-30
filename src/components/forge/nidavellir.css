@@ -1,0 +1,279 @@
+.nidavellir-page {
+  --forge-ember: var(--atlas-forge, #f2a86b);
+  --forge-ember-soft: color-mix(in srgb, var(--forge-ember) 14%, transparent);
+  --forge-ember-border: color-mix(in srgb, var(--forge-ember) 34%, var(--line));
+}
+
+.nidavellir-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.nidavellir-plan-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 7px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--inset);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 560;
+  text-align: left;
+  transition: border-color 170ms var(--ease), background-color 170ms var(--ease), color 170ms var(--ease);
+}
+
+.nidavellir-plan-pill:hover {
+  border-color: var(--control);
+  background: var(--hover);
+  color: var(--text);
+}
+
+.nidavellir-plan-pill[aria-pressed='true'] {
+  border-color: var(--forge-ember-border);
+  background: linear-gradient(135deg, var(--forge-ember-soft), var(--surface));
+  color: var(--text);
+  box-shadow: inset 0 1px #ffffff10;
+}
+
+.nidavellir-plan-pct {
+  color: var(--forge-ember);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.nidavellir-ember-bar {
+  height: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+}
+
+.nidavellir-ember-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--forge-ember) 68%, #9b481b), var(--forge-ember));
+  transition: width 260ms var(--ease);
+}
+
+.nidavellir-spotlight {
+  border-color: var(--forge-ember-border);
+  background:
+    linear-gradient(142deg, var(--forge-ember-soft), transparent 56%),
+    color-mix(in srgb, var(--surface) 94%, transparent);
+}
+
+.nidavellir-meta-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (min-width: 720px) {
+  .nidavellir-meta-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.nidavellir-stat-tile {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--inset);
+  padding: 12px 14px;
+  min-width: 0;
+}
+
+.nidavellir-stat-tile strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.nidavellir-stage {
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius);
+  background: linear-gradient(145deg, var(--surface-tint), transparent 65%), color-mix(in srgb, var(--surface) 92%, transparent);
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+}
+
+.nidavellir-stage[data-complete='true'] {
+  border-color: color-mix(in srgb, var(--done) 36%, var(--line));
+}
+
+.nidavellir-stage-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.nidavellir-stage-summary::-webkit-details-marker {
+  display: none;
+}
+
+.nidavellir-stage-summary:hover {
+  background: color-mix(in srgb, var(--hover) 45%, transparent);
+}
+
+.nidavellir-stage[open] .nidavellir-stage-chevron {
+  transform: rotate(180deg);
+}
+
+.nidavellir-stage-chevron {
+  transition: transform 170ms var(--ease);
+}
+
+.nidavellir-step-list {
+  border-top: 1px solid var(--line);
+  padding: 6px 18px 16px;
+}
+
+.nidavellir-step {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 8px 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  align-items: start;
+}
+
+.nidavellir-step:first-child {
+  border-top: 0;
+}
+
+.nidavellir-step-body {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.nidavellir-step-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.nidavellir-track-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--track-accent, var(--forge-ember)) 40%, var(--line));
+  background: color-mix(in srgb, var(--track-accent, var(--forge-ember)) 14%, transparent);
+  color: var(--track-accent, var(--forge-ember));
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.nidavellir-step-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.nidavellir-skill-select {
+  max-width: 100%;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--inset);
+  color: var(--text);
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 540;
+}
+
+.nidavellir-slot-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--inset);
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  transition: border-color 170ms var(--ease), color 170ms var(--ease);
+}
+
+.nidavellir-slot-chip:hover {
+  border-color: var(--control);
+  color: var(--text);
+}
+
+.nidavellir-slot-chip[data-done='true'] {
+  border-color: color-mix(in srgb, var(--done) 42%, var(--line));
+  background: var(--done-fill);
+  color: var(--done);
+}
+
+.nidavellir-resource-grid {
+  display: grid;
+  gap: 12px;
+}
+
+@media (min-width: 820px) {
+  .nidavellir-resource-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.nidavellir-code-block {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--canvas);
+  padding: 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 18rem;
+  overflow-y: auto;
+}
+
+.nidavellir-quick-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 18px 16px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--inset) 70%, transparent);
+}
+
+@media (max-width: 639px) {
+  .nidavellir-stage-summary {
+    padding: 14px;
+  }
+  .nidavellir-step-list,
+  .nidavellir-quick-add {
+    padding-inline: 14px;
+  }
+  .nidavellir-step {
+    grid-template-columns: 40px minmax(0, 1fr);
+    gap: 6px 8px;
+  }
+}

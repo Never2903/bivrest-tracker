@@ -1,4 +1,5 @@
 import type { LifeSphere, Skill } from '../types/apex';
+import { createForgeTechnicalSkills } from './nidavellir.ts';
 
 export const ENGLISH_SPHERE: LifeSphere = {
   id: 'english',
@@ -61,6 +62,7 @@ export const DEFAULT_SPHERES: LifeSphere[] = [
 
 export function createEmptySkills(): Skill[] {
   return [
+    ...createForgeTechnicalSkills(),
     createEnglishSkill(),
     {
       id: 'skill-outreach',

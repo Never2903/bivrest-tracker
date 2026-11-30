@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight, Flag, Inbox, Layers, LayoutList, Pencil, Play, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight, Flag, Hammer, Inbox, Layers, LayoutList, Pencil, Play, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
 import type { Effort, TaskBlock } from '../../types/apex';
-import { BACKLOG_REVIEW_AT, EFFORT_LABELS, findOpenSlot, getPlanningHistory, getTaskPlacement, isInQueue, isIntentionalTask, sumFocusSeconds, formatFocus, taskTimeError } from '../../utils/behavior';
+import { BACKLOG_REVIEW_AT, EFFORT_LABELS, findOpenSlot, formatShiftNotice, getPlanningHistory, getTaskPlacement, isInQueue, isIntentionalTask, sumFocusSeconds, formatFocus, taskTimeError } from '../../utils/behavior';
 import { addDaysISO, formatDayWithWeekday, formatDurationRu, formatShortRuDate, getCurrentWeekDays, getWeekdayShort, parseLocalDate } from '../../utils/date';
+import { getNextForgeStep } from '../../utils/forge';
 import { useToday } from '../../utils/useToday';
+import { ForgeBadgeLink, ForgeSlotModal } from '../forge/ForgeSlotModal';
 import { AtlasHero } from '../layout/AtlasHero';
 import { CreateTaskModal } from './CreateTaskModal';
 import { TaskScheduleDialog } from './TaskScheduleDialog';
@@ -77,12 +79,14 @@ export function DailyTimeline() {
   const tasks = useApexStore((state) => state.tasks);
   const spheres = useApexStore((state) => state.spheres);
   const reflections = useApexStore((state) => state.reflections);
+  const forgePlans = useApexStore((state) => state.forgePlans);
   const schedule = useApexStore((state) => state.scheduleTask);
   const addTask = useApexStore((state) => state.addTask);
   const notify = useApexStore((state) => state.showNotice);
   const [selectedDate, setDate] = useState<string | null>(null);
   const [view, setView] = useState<'day' | 'queue'>('day');
   const [adding, setAdding] = useState(false);
+  const [addingFromForge, setAddingFromForge] = useState(false);
   const [defaultTime, setDefaultTime] = useState('');
   const [editing, setEditing] = useState<{ task: TaskBlock; startInPlan?: boolean } | null>(null);
   const [sphere, setSphere] = useState('');
@@ -98,11 +102,23 @@ export function DailyTimeline() {
   const locked = date < today || Boolean(reflections[date]);
   const markedDays = new Set(tasks.filter((task) => isIntentionalTask(task, task.date)).map((task) => task.date));
   const templates = [...DEFAULT_TEMPLATES, ...customTemplates];
+  const nextForgeEntry = (() => {
+    for (const plan of forgePlans) {
+      if (plan.archived) continue;
+      const found = getNextForgeStep(plan);
+      if (found) return { plan, ...found };
+    }
+    return undefined;
+  })();
 
   function putOnDay(id: string, time: string) {
     const result = schedule(id, date, time);
     if (!result.ok) notify(result.error);
-    else setView('day');
+    else {
+      setView('day');
+      const shiftText = formatShiftNotice(result.shiftedCount, result.unscheduledCount);
+      if (shiftText) notify(shiftText);
+    }
   }
 
   function changeDuration(id: string, durationMinutes: number) {
@@ -110,6 +126,10 @@ export function DailyTimeline() {
     if (!target) return;
     const result = schedule(id, target.date, target.startTime, 'day', durationMinutes);
     if (!result.ok) notify(result.error);
+    else {
+      const shiftText = formatShiftNotice(result.shiftedCount, result.unscheduledCount);
+      if (shiftText) notify(shiftText);
+    }
   }
 
   function rolloverOverdue() {
@@ -204,8 +224,13 @@ export function DailyTimeline() {
 
   return (
     <div className="atlas-page">
-      <AtlasHero title="План дня" realm="asgard" eyebrow="Асгард · Расписание" subtitle="Расставьте задачи по времени. Всё без даты останется в списке «На потом».">
+      <AtlasHero title="План дня" realm="asgard" eyebrow="Асгард · Расписание" subtitle="Расставьте задачи по времени. При перестановке одной задачи соседние гибко смещаются, а всё без даты останется в списке «На потом».">
         <button type="button" className="action action-primary" onClick={() => { setDefaultTime(''); setAdding(true); }}><Plus size={16} aria-hidden="true" /> Создать задачу</button>
+        {!locked && nextForgeEntry && (
+          <button type="button" className="action" onClick={() => setAddingFromForge(true)}>
+            <Hammer size={15} aria-hidden="true" /> Слот из Кузницы
+          </button>
+        )}
       </AtlasHero>
 
       <section className="apex-card atlas-plan-tools panel" aria-label="Настройки плана">
@@ -309,6 +334,19 @@ export function DailyTimeline() {
       {adding && <CreateTaskModal defaultDate={date} defaultStartTime={defaultTime} defaultPlacement={view === 'queue' && !defaultTime ? 'backlog' : 'day'} onClose={() => setAdding(false)} onCreated={(task) => {
         if (task.placement === 'day') { setDate(task.date); setView('day'); } else setView('queue');
       }} />}
+      {addingFromForge && nextForgeEntry && (
+        <ForgeSlotModal
+          plan={nextForgeEntry.plan}
+          stage={nextForgeEntry.stage}
+          step={nextForgeEntry.step}
+          defaultDate={date}
+          onClose={() => setAddingFromForge(false)}
+          onScheduled={(firstDate) => {
+            setDate(firstDate);
+            setView('day');
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -318,6 +356,7 @@ function TaskRow({ task, today, locked, onMove }: { task: TaskBlock; today: stri
   const complete = useApexStore((state) => state.toggleTaskComplete);
   const priority = useApexStore((state) => state.toggleBigThree);
   const focus = useApexStore((state) => state.setActiveFocusTask);
+  const navigate = useApexStore((state) => state.setActiveScreen);
   const actionable = !locked && task.date === today;
 
   return (
@@ -328,7 +367,11 @@ function TaskRow({ task, today, locked, onMove }: { task: TaskBlock; today: stri
       </div>
       <div className="min-w-[7rem] flex-1">
         <p className={`row-title ${task.isCompleted ? 'secondary' : ''}`}>{task.title}</p>
-        <p className="secondary mt-0.5 text-xs">{[sphere?.name, task.energy ? `${EFFORT_LABELS[task.energy].toLowerCase()} нагрузка` : '', task.isCompleted ? 'готово' : ''].filter(Boolean).join(' · ')} {!task.isCompleted && <span className="identity-text whitespace-nowrap">· +{task.xpReward} XP</span>}</p>
+        <p className="secondary mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
+          <span>{[sphere?.name, task.energy ? `${EFFORT_LABELS[task.energy].toLowerCase()} нагрузка` : '', task.isCompleted ? 'готово' : ''].filter(Boolean).join(' · ')}</span>
+          {!task.isCompleted && <span className="identity-text whitespace-nowrap">· +{task.xpReward} XP</span>}
+          {task.forgeLink && <ForgeBadgeLink onOpen={() => navigate('forge')} />}
+        </p>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
         {actionable && <button type="button" className="check-action" aria-pressed={task.isCompleted} aria-label={`${task.isCompleted ? 'Снять отметку' : 'Отметить выполненным'}: ${task.title}`} onClick={() => complete(task.id)}><span>{task.isCompleted && <Check size={13} strokeWidth={2.6} aria-hidden="true" />}</span></button>}

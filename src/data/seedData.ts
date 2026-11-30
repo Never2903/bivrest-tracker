@@ -1,5 +1,6 @@
 import type {
   DailyCheckIn,
+  ForgePlan,
   Habit,
   LifeSphere,
   Skill,
@@ -10,6 +11,7 @@ import type {
 import { addDaysISO, getTodayISO, getWeekStartISO } from '../utils/date.ts';
 import { ALL_DAYS } from '../utils/behavior.ts';
 import { createEmptySkills, createEnglishSkill, DEFAULT_SPHERES, ENGLISH_SPHERE } from './defaults.ts';
+import { createB2BForgePlan, createForgeTechnicalSkills } from './nidavellir.ts';
 
 export { createEmptySkills, createEnglishSkill, DEFAULT_SPHERES, ENGLISH_SPHERE };
 
@@ -21,6 +23,7 @@ export interface SeedPayload {
   checkIns: DailyCheckIn[];
   profile: UserProfile;
   weeklyReviews: Record<string, WeeklyReviewData>;
+  forgePlans: ForgePlan[];
 }
 
 export function createSeedData(): SeedPayload {
@@ -30,6 +33,7 @@ export function createSeedData(): SeedPayload {
   const d = (offset: number) => addDaysISO(today, offset);
 
   const skills: Skill[] = [
+    ...createForgeTechnicalSkills(),
     createEnglishSkill(),
     {
       id: 'skill-outreach',
@@ -787,5 +791,6 @@ export function createSeedData(): SeedPayload {
     checkIns,
     profile,
     weeklyReviews,
+    forgePlans: [createB2BForgePlan()],
   };
 }

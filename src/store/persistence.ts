@@ -1,11 +1,13 @@
 import { createEmptySkills, createEnglishSkill, DEFAULT_SPHERES, ENGLISH_SPHERE } from '../data/defaults.ts';
+import { createB2BForgePlan, createForgeTechnicalSkills } from '../data/nidavellir.ts';
 import { CROWN_BRANCH_LIMIT, CROWN_WORLD_TEMPLATES, findCrownTemplate, getActiveCrownWorldTemplates, type CrownLayout } from '../data/crownTree.ts';
-import type { DailyCheckIn, DailyReflection, Habit, HabitChain, HabitPlan, HabitWindow, LifeSphere, Skill, SlipEntry, TaskBlock, Theme, UrgeEntry, UserProfile, WeeklyReviewData } from '../types/apex.ts';
+import type { DailyCheckIn, DailyReflection, ForgePlan, ForgePlaybookItem, ForgePlaybookSection, ForgeResource, ForgeStage, ForgeStep, ForgeTrackId, Habit, HabitChain, HabitPlan, HabitWindow, LifeSphere, Skill, SlipEntry, TaskBlock, Theme, UrgeEntry, UserProfile, WeeklyReviewData } from '../types/apex.ts';
 import { ALL_DAYS, enforcePriorityCap, getTaskPlacement, habitPlanError, isDay, isEffort, MAX_ACTIVE_HABITS } from '../utils/behavior.ts';
+import { isSafeHttpUrl } from '../utils/forge.ts';
 import { MAX_ACTIVE_CHAINS } from '../utils/fetters.ts';
 
 export const STORAGE_KEY = 'apex-os-storage-v1';
-export const DATA_VERSION = 8;
+export const DATA_VERSION = 9;
 
 export interface WorkspaceData {
   spheres: LifeSphere[];
@@ -15,6 +17,7 @@ export interface WorkspaceData {
   tasks: TaskBlock[];
   habits: Habit[];
   chains: HabitChain[];
+  forgePlans: ForgePlan[];
   checkIns: DailyCheckIn[];
   profile: UserProfile;
   weeklyReviews: Record<string, WeeklyReviewData>;
@@ -33,7 +36,7 @@ export function createEmptyWorkspace(theme: Theme = 'dark'): WorkspaceData {
     crownLayout: {},
     detachedSkillXp: {},
     pinnedActivityId: ENGLISH_SPHERE.id,
-    tasks: [], habits: [], chains: [], checkIns: [], profile: emptyProfile(), weeklyReviews: {}, reflections: {}, theme, isDemo: false,
+    tasks: [], habits: [], chains: [], forgePlans: [createB2BForgePlan()], checkIns: [], profile: emptyProfile(), weeklyReviews: {}, reflections: {}, theme, isDemo: false,
   };
 }
 
@@ -44,7 +47,143 @@ const isScale = (value: unknown): value is number => isAmount(value) && value >=
 const normalizeDates = (value: unknown): string[] => Array.isArray(value) ? [...new Set(value.filter(isDay))] : [];
 const textValue = (value: unknown) => isText(value) ? value.trim() : '';
 
-export const isActivityXpSource = (sourceId: string) => sourceId.startsWith('task:') || sourceId.startsWith('habit:');
+export const isActivityXpSource = (sourceId: string) =>
+  sourceId.startsWith('task:') || sourceId.startsWith('habit:') || sourceId.startsWith('forge:');
+
+const isForgeTrack = (value: unknown): value is ForgeTrackId =>
+  value === 'theory' || value === 'practice' || value === 'revenue' || value === 'custom';
+
+function normalizeForgePlans(raw: unknown, spheres: LifeSphere[], skills: Skill[], version: number): ForgePlan[] {
+  if (version < 9 && raw === undefined) return [createB2BForgePlan()];
+  if (!Array.isArray(raw)) return [];
+  const sphereIds = new Set(spheres.map((sphere) => sphere.id));
+  const fallbackSphere = spheres.find((sphere) => sphere.id === 'university')?.id ?? spheres[0]?.id ?? 'university';
+  const skillIds = new Set(skills.map((skill) => skill.id));
+
+  return raw.flatMap((entry): ForgePlan[] => {
+    if (!isRecord(entry) || !isText(entry.id) || !textValue(entry.title)) return [];
+    const defaultSphereId = isText(entry.defaultSphereId) && sphereIds.has(entry.defaultSphereId)
+      ? entry.defaultSphereId
+      : fallbackSphere;
+    const rawCadence = isRecord(entry.cadence) ? entry.cadence : {};
+    const weekdayMinutes = isAmount(rawCadence.weekdayMinutes) && rawCadence.weekdayMinutes >= 15
+      ? Math.min(720, Math.round(rawCadence.weekdayMinutes))
+      : 165;
+    const weekendMinutes = isAmount(rawCadence.weekendMinutes) && rawCadence.weekendMinutes >= 15
+      ? Math.min(720, Math.round(rawCadence.weekendMinutes))
+      : 270;
+    const weeklyHoursLabel = textValue(rawCadence.weeklyHoursLabel).slice(0, 80)
+      || `${Math.round((weekdayMinutes * 5 + weekendMinutes * 2) / 60)} ч/нед`;
+
+    const resources: ForgeResource[] = Array.isArray(entry.resources)
+      ? entry.resources.flatMap((res): ForgeResource[] => {
+          if (!isRecord(res) || !isText(res.id) || !textValue(res.title)) return [];
+          const links = Array.isArray(res.links)
+            ? res.links.flatMap((link) => (
+                isRecord(link) && textValue(link.label) && isText(link.url) && isSafeHttpUrl(link.url)
+                  ? [{ label: textValue(link.label).slice(0, 80), url: link.url.trim() }]
+                  : []
+              ))
+            : [];
+          return [{
+            id: res.id,
+            direction: textValue(res.direction).slice(0, 80) || 'Материал',
+            title: textValue(res.title).slice(0, 140),
+            links,
+            focus: textValue(res.focus).slice(0, 600),
+            skillId: isText(res.skillId) && skillIds.has(res.skillId) ? res.skillId : undefined,
+            isStudied: Boolean(res.isStudied),
+          }];
+        })
+      : [];
+
+    const resourceIdSet = new Set(resources.map((res) => res.id));
+
+    const stages: ForgeStage[] = Array.isArray(entry.stages)
+      ? entry.stages.flatMap((stage): ForgeStage[] => {
+          if (!isRecord(stage) || !isText(stage.id) || !textValue(stage.title)) return [];
+          const steps: ForgeStep[] = Array.isArray(stage.steps)
+            ? stage.steps.flatMap((step): ForgeStep[] => {
+                if (!isRecord(step) || !isText(step.id) || !textValue(step.title)) return [];
+                const estimatedMinutes = isAmount(step.estimatedMinutes) && step.estimatedMinutes >= 5
+                  ? Math.min(480, Math.round(step.estimatedMinutes))
+                  : 60;
+                const xpReward = isAmount(step.xpReward) && step.xpReward >= 5
+                  ? Math.min(500, Math.round(step.xpReward))
+                  : 40;
+                const isCompleted = Boolean(step.isCompleted);
+                return [{
+                  id: step.id,
+                  title: textValue(step.title).slice(0, 220),
+                  track: isForgeTrack(step.track) ? step.track : 'custom',
+                  notes: textValue(step.notes).slice(0, 800) || undefined,
+                  skillId: isText(step.skillId) && skillIds.has(step.skillId) ? step.skillId : undefined,
+                  sphereId: isText(step.sphereId) && sphereIds.has(step.sphereId) ? step.sphereId : defaultSphereId,
+                  estimatedMinutes,
+                  xpReward,
+                  isCompleted,
+                  completedOn: isCompleted && isDay(step.completedOn) ? step.completedOn : undefined,
+                  targetDate: isDay(step.targetDate) ? step.targetDate : undefined,
+                  resourceIds: Array.isArray(step.resourceIds)
+                    ? step.resourceIds.filter((rid): rid is string => isText(rid) && resourceIdSet.has(rid))
+                    : undefined,
+                }];
+              })
+            : [];
+          return [{
+            id: stage.id,
+            title: textValue(stage.title).slice(0, 140),
+            subtitle: textValue(stage.subtitle).slice(0, 200) || undefined,
+            weekNumber: isAmount(stage.weekNumber) && stage.weekNumber > 0 ? Math.floor(stage.weekNumber) : undefined,
+            steps,
+          }];
+        })
+      : [];
+
+    const playbooks: ForgePlaybookSection[] = Array.isArray(entry.playbooks)
+      ? entry.playbooks.flatMap((pb): ForgePlaybookSection[] => {
+          if (!isRecord(pb) || !isText(pb.id) || !textValue(pb.title)) return [];
+          const kind = pb.kind === 'protocol' || pb.kind === 'script' || pb.kind === 'note' ? pb.kind : 'note';
+          const items: ForgePlaybookItem[] = Array.isArray(pb.items)
+            ? pb.items.flatMap((item): ForgePlaybookItem[] => {
+                if (!isRecord(item) || !isText(item.id) || !textValue(item.heading)) return [];
+                const bullets = Array.isArray(item.bullets)
+                  ? item.bullets.filter(isText).map((b) => b.trim().slice(0, 400)).filter(Boolean)
+                  : undefined;
+                return [{
+                  id: item.id,
+                  heading: textValue(item.heading).slice(0, 140),
+                  body: textValue(item.body).slice(0, 800),
+                  bullets: bullets?.length ? bullets : undefined,
+                }];
+              })
+            : [];
+          return [{
+            id: pb.id,
+            kind,
+            title: textValue(pb.title).slice(0, 140),
+            subtitle: textValue(pb.subtitle).slice(0, 240) || undefined,
+            items,
+          }];
+        })
+      : [];
+
+    return [{
+      id: entry.id,
+      title: textValue(entry.title).slice(0, 140),
+      subtitle: textValue(entry.subtitle).slice(0, 500),
+      artifactName: textValue(entry.artifactName).slice(0, 160) || textValue(entry.title).slice(0, 160),
+      cadence: { weekdayMinutes, weekendMinutes, weeklyHoursLabel },
+      defaultSphereId,
+      startDate: isDay(entry.startDate) ? entry.startDate : undefined,
+      stages,
+      resources,
+      playbooks,
+      archived: entry.archived === true,
+      createdAt: isText(entry.createdAt) ? entry.createdAt : new Date().toISOString(),
+    }];
+  });
+}
 
 function normalizeCrownLayout(raw: unknown, skills: Skill[]): CrownLayout {
   if (!isRecord(raw)) return {};
@@ -133,6 +272,12 @@ export function normalizeWorkspace(raw: unknown, version: number): WorkspaceData
     if (!spheres.some((sphere) => sphere.id === ENGLISH_SPHERE.id)) spheres = [...spheres, ENGLISH_SPHERE];
     if (!skills.some((skill) => skill.id === 'skill-english' || skill.sphereId === ENGLISH_SPHERE.id)) skills = [...skills, createEnglishSkill()];
   }
+  if (version < 9) {
+    const existingIds = new Set(skills.map((skill) => skill.id));
+    for (const techSkill of createForgeTechnicalSkills()) {
+      if (!existingIds.has(techSkill.id)) skills = [...skills, techSkill];
+    }
+  }
   const crownLayout = normalizeCrownLayout(raw.crownLayout, skills);
   const detachedSkillXp = Object.fromEntries(Object.entries(isRecord(raw.detachedSkillXp) ? raw.detachedSkillXp : {})
     .flatMap(([sourceId, xp]) => isActivityXpSource(sourceId) && isAmount(xp) ? [[sourceId, xp] as const] : []));
@@ -217,6 +362,7 @@ export function normalizeWorkspace(raw: unknown, version: number): WorkspaceData
     }];
   });
 
+  const forgePlans = normalizeForgePlans(raw.forgePlans, spheres, skills, version);
   const pinnedActivityId = raw.pinnedActivityId === undefined ? ENGLISH_SPHERE.id : raw.pinnedActivityId;
   return {
     spheres, skills, crownLayout, detachedSkillXp, profile, weeklyReviews, reflections,
@@ -225,6 +371,7 @@ export function normalizeWorkspace(raw: unknown, version: number): WorkspaceData
     isDemo: typeof raw.isDemo === 'boolean' ? raw.isDemo : version < 3 && profile.name === 'Артем Ковалев' && habits.some((habit) => habit.id === 'habit-wakeup'),
     habits: normalizedHabits,
     chains: normalizedChains,
+    forgePlans,
     tasks: enforcePriorityCap(tasks.map((task) => ({
       ...task,
       placement: task.placement === 'day' || task.placement === 'backlog' ? task.placement : getTaskPlacement({ ...task, placement: undefined }),
@@ -233,12 +380,15 @@ export function normalizeWorkspace(raw: unknown, version: number): WorkspaceData
       completedOn: isDay(task.completedOn) ? task.completedOn : undefined,
       focusSessions: Array.isArray(task.focusSessions) ? task.focusSessions.filter((session) => isRecord(session) && isDay(session.date) && isAmount(session.seconds)) : [],
       deferredPlans: Array.isArray(task.deferredPlans) ? task.deferredPlans.filter((plan) => isRecord(plan) && isDay(plan.date) && isAmount(plan.durationMinutes)) : [],
+      forgeLink: isRecord(task.forgeLink) && textValue(task.forgeLink.planId) && textValue(task.forgeLink.stageId) && textValue(task.forgeLink.stepId)
+        ? { planId: textValue(task.forgeLink.planId), stageId: textValue(task.forgeLink.stageId), stepId: textValue(task.forgeLink.stepId) }
+        : undefined,
     }))),
     checkIns: checkIns.map((entry) => ({ date: entry.date, note: textValue(entry.note), energy: isScale(entry.energy) ? entry.energy : undefined, focus: isScale(entry.focus) ? entry.focus : undefined, stress: isScale(entry.stress) ? entry.stress : undefined })),
   };
 }
 
 export function selectWorkspace(state: WorkspaceData): WorkspaceData {
-  const { spheres, skills, crownLayout, detachedSkillXp, tasks, habits, chains, checkIns, profile, weeklyReviews, reflections, pinnedActivityId, theme, isDemo } = state;
-  return { spheres, skills, crownLayout, detachedSkillXp, tasks, habits, chains, checkIns, profile, weeklyReviews, reflections, pinnedActivityId, theme, isDemo };
+  const { spheres, skills, crownLayout, detachedSkillXp, tasks, habits, chains, forgePlans, checkIns, profile, weeklyReviews, reflections, pinnedActivityId, theme, isDemo } = state;
+  return { spheres, skills, crownLayout, detachedSkillXp, tasks, habits, chains, forgePlans, checkIns, profile, weeklyReviews, reflections, pinnedActivityId, theme, isDemo };
 }

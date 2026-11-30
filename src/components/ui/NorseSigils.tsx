@@ -70,3 +70,27 @@ export function FimbulwinterSigil({ size = 18, className }: SigilProps) {
     </svg>
   );
 }
+
+export function NidavellirSigil({ size = 18, className }: SigilProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M4 9.5 H20 L17.5 13.5 H14.5 L15.5 18 H8.5 L9.5 13.5 H6.5 Z" />
+      <path d="M6 19.5 H18" />
+      <path d="M12 3 V6.5" />
+      <path d="M9.5 4.2 L12 6.5 L14.5 4.2" />
+      <path d="M5.5 6 L7 7.2" />
+      <path d="M18.5 6 L17 7.2" />
+    </svg>
+  );
+}

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Clock3, Save } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
 import type { Effort, TaskBlock } from '../../types/apex';
-import { BACKLOG_REVIEW_AT, EFFORT_LABELS, findOpenSlot, hasPrioritySpace, isInQueue } from '../../utils/behavior';
+import { BACKLOG_REVIEW_AT, EFFORT_LABELS, findOpenSlot, formatShiftNotice, hasPrioritySpace, isInQueue } from '../../utils/behavior';
 import { addDaysISO, getTodayISO } from '../../utils/date';
 import { Dialog } from '../ui/Dialog';
 
@@ -34,12 +34,17 @@ export function TaskScheduleDialog({ task, defaultDate, startInPlan, onClose, on
   function submit(event: FormEvent) {
     event.preventDefault();
     const result = edit(task.id, { title, sphereId: sphere, skillId: skill || undefined, placement, energy, date, startTime: time || undefined, durationMinutes: Number(minutes), isBigThree: priority && hasPriority }, acknowledged);
-    if (result.ok) { if (!task.isCompleted) onSaved?.(placement, date); onClose(); }
+    if (result.ok) {
+      const shiftText = formatShiftNotice(result.shiftedCount, result.unscheduledCount);
+      if (shiftText) useApexStore.getState().showNotice(shiftText);
+      if (!task.isCompleted) onSaved?.(placement, date);
+      onClose();
+    }
     else setError(result.error);
   }
 
   return (
-    <Dialog title="Редактировать задачу" description={task.isCompleted ? 'У завершённой записи можно уточнить название. Время и начисленный опыт не меняются.' : 'Уточните задачу или перенесите её. Записи таймера останутся.'} onClose={onClose}>
+    <Dialog title="Редактировать задачу" description={task.isCompleted ? 'У завершённой записи можно уточнить название. Время и начисленный опыт не меняются.' : 'Уточните задачу или перенесите её — пересекающиеся задачи гибко сместятся. Записи таймера останутся.'} onClose={onClose}>
       <form className="grid gap-4" onSubmit={submit}>
         <label className="field">Название<input className="control" required maxLength={140} value={title} onChange={(event) => setTitle(event.target.value)} data-initial-focus /></label>
         {!task.isCompleted && <>

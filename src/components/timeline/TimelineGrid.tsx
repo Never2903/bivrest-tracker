@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type DragEvent } from 'react';
-import { ArrowUpDown, CalendarDays, Check, Clock3, GripVertical, Minus, Plus } from 'lucide-react';
+import { ArrowUpDown, CalendarDays, Check, Clock3, GripVertical, Hammer, Minus, Plus } from 'lucide-react';
 import type { LifeSphere, TaskBlock } from '../../types/apex';
 import { DAY_END, DAY_START } from '../../utils/behavior';
 import { minutesToTime, timeToMinutes } from '../../utils/date';
@@ -40,13 +40,13 @@ export function TimelineGrid({ tasks, spheres, locked, onMove, onCreate, onSched
       <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="section-title flex items-center gap-2" id="timeline-grid-title"><CalendarDays size={17} className="brand-text" aria-hidden="true" /> Таймлайн дня</h2>
-          <p className="secondary mt-1 text-xs">{locked ? 'Распределение блоков по часам' : 'Нажмите на пустой час или перенесите блок стрелкой'}</p>
+          <p className="secondary mt-1 text-xs">{locked ? 'Распределение блоков по часам' : 'Перетащите блок, нажмите стрелку или ±15м — пересекающиеся задачи гибко сместятся'}</p>
         </div>
         <span className="badge"><Clock3 size={13} aria-hidden="true" /> 06:00–24:00</span>
       </header>
       {movingTask && (
         <div className="inset mb-3 flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs" role="status">
-          <span className="min-w-0 flex-1 truncate">Перенос «{movingTask.title}» — выберите свободный час ниже</span>
+          <span className="min-w-0 flex-1 truncate">Перенос «{movingTask.title}» — выберите час ниже (соседние блоки сместятся)</span>
           <button type="button" className="action action-small action-quiet" onClick={() => setMovingTaskId(null)}>Отмена</button>
         </div>
       )}
@@ -54,6 +54,13 @@ export function TimelineGrid({ tasks, spheres, locked, onMove, onCreate, onSched
         {hours.map((hour) => {
           const time = minutesToTime(hour);
           const blocks = byHour.get(hour) ?? [];
+          const hasCompletedCollision = blocks.some((b) => b.id !== movingTask?.id && b.isCompleted);
+          const canMoveHere = Boolean(
+            movingTask &&
+            !locked &&
+            !hasCompletedCollision &&
+            !(blocks.length === 1 && blocks[0].id === movingTask.id && movingTask.startTime === time),
+          );
           return (
             <li key={hour} className="timeline-slot" data-drop={time === dropTime} data-booked={blocks.length > 0}
               onDragOver={(event) => {
@@ -66,6 +73,9 @@ export function TimelineGrid({ tasks, spheres, locked, onMove, onCreate, onSched
               }} onDrop={(event) => drop(event, time)}>
               <time className="timeline-hour secondary tabular" dateTime={time}>{time}</time>
               <div className="grid min-w-0 content-start gap-1.5 py-1.5">
+                {time === dropTime && blocks.length > 0 && (
+                  <p className="brand-text text-[11px] font-medium">Поставить на {time} · остальные сместятся</p>
+                )}
                 {blocks.map((task) => {
                   const color = spheres.find((item) => item.id === task.sphereId)?.color ?? 'var(--brand)';
                   const isMoving = movingTask?.id === task.id;
@@ -88,7 +98,10 @@ export function TimelineGrid({ tasks, spheres, locked, onMove, onCreate, onSched
                         <ArrowUpDown size={14} aria-hidden="true" />
                       </button>
                       <button type="button" className="min-w-0 flex-1 py-1 text-left" aria-label={`Открыть блок: ${task.title}`} onClick={() => onMove(task)}>
-                        <span className="block break-words text-xs font-semibold">{task.title}</span>
+                        <span className="flex items-center gap-1 break-words text-xs font-semibold">
+                          {task.forgeLink && <Hammer size={11} className="brand-text shrink-0" aria-hidden="true" />}
+                          <span className="min-w-0 break-words">{task.title}</span>
+                        </span>
                         <span className="secondary tabular block text-[11px]">{task.startTime}–{minutesToTime(timeToMinutes(task.startTime!) + task.durationMinutes)}</span>
                       </button>
                       {onDurationChange && (
@@ -108,6 +121,18 @@ export function TimelineGrid({ tasks, spheres, locked, onMove, onCreate, onSched
                     </div>
                   );
                 })}
+                {blocks.length > 0 && canMoveHere && movingTask && (
+                  <button
+                    type="button"
+                    className="timeline-add flex min-h-8 items-center justify-center gap-1 rounded-md border border-dashed border-[var(--brand)] text-xs text-[var(--brand)] opacity-100"
+                    onClick={() => {
+                      onSchedule(movingTask.id, time);
+                      setMovingTaskId(null);
+                    }}
+                  >
+                    Сюда · {time} (со сдвигом)
+                  </button>
+                )}
                 {!blocks.length && !locked && (
                   <button
                     type="button"

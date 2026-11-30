@@ -6,6 +6,7 @@ export const art = {
   leaves: `${import.meta.env.BASE_URL}crown/leaves.webp`,
   lotus: `${import.meta.env.BASE_URL}crown/lotus.webp`,
   mountain: `${import.meta.env.BASE_URL}crown/mountain.webp`,
+  mjolnir: `${import.meta.env.BASE_URL}crown/mjolnir.webp`,
 };
 
 export function Star({ className = '' }: { className?: string }) {

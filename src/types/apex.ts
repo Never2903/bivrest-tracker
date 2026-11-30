@@ -37,6 +37,12 @@ export type SkillDraft = Pick<Skill, 'id' | 'name' | 'sphereId' | 'description' 
 export type SkillEdit = Omit<SkillDraft, 'id'> & { practiceMinutes: number; crownBranchId: string | null; requiresNodeId: string | null };
 export type SkillTarget = { skillId?: string; nodeId?: string };
 
+export interface ForgeTaskLink {
+  planId: string;
+  stageId: string;
+  stepId: string;
+}
+
 export interface TaskBlock {
   id: string;
   title: string;
@@ -53,9 +59,10 @@ export interface TaskBlock {
   completedOn?: string;
   focusSessions?: { date: string; seconds: number }[];
   deferredPlans?: { date: string; durationMinutes: number }[];
+  forgeLink?: ForgeTaskLink;
 }
 
-export type TaskDraft = Pick<TaskBlock, 'title' | 'sphereId' | 'skillId' | 'date' | 'startTime' | 'durationMinutes' | 'isBigThree'> & {
+export type TaskDraft = Pick<TaskBlock, 'title' | 'sphereId' | 'skillId' | 'date' | 'startTime' | 'durationMinutes' | 'isBigThree' | 'forgeLink'> & {
   energy: Effort;
   placement: 'day' | 'backlog';
 };
@@ -165,4 +172,107 @@ export interface UserProfile {
   streakOffsetDays?: number;
 }
 
-export type ScreenId = 'dashboard' | 'skills' | 'timeline' | 'habits' | 'review';
+export type ForgeTrackId = 'theory' | 'practice' | 'revenue' | 'custom';
+
+export interface ForgeStep {
+  id: string;
+  title: string;
+  track: ForgeTrackId;
+  notes?: string;
+  skillId?: string;
+  sphereId: SphereId;
+  estimatedMinutes: number;
+  xpReward: number;
+  isCompleted: boolean;
+  completedOn?: string;
+  targetDate?: string;
+  resourceIds?: string[];
+}
+
+export interface ForgeStage {
+  id: string;
+  title: string;
+  subtitle?: string;
+  weekNumber?: number;
+  steps: ForgeStep[];
+}
+
+export interface ForgeResourceLink {
+  label: string;
+  url: string;
+}
+
+export interface ForgeResource {
+  id: string;
+  direction: string;
+  title: string;
+  links: ForgeResourceLink[];
+  focus: string;
+  skillId?: string;
+  isStudied?: boolean;
+}
+
+export interface ForgePlaybookItem {
+  id: string;
+  heading: string;
+  body: string;
+  bullets?: string[];
+}
+
+export interface ForgePlaybookSection {
+  id: string;
+  kind: 'protocol' | 'script' | 'note';
+  title: string;
+  subtitle?: string;
+  items: ForgePlaybookItem[];
+}
+
+export interface ForgeCadence {
+  weekdayMinutes: number;
+  weekendMinutes: number;
+  weeklyHoursLabel: string;
+}
+
+export interface ForgePlan {
+  id: string;
+  title: string;
+  subtitle: string;
+  artifactName: string;
+  cadence: ForgeCadence;
+  defaultSphereId: SphereId;
+  startDate?: string;
+  stages: ForgeStage[];
+  resources: ForgeResource[];
+  playbooks: ForgePlaybookSection[];
+  archived?: boolean;
+  createdAt: string;
+}
+
+export type ForgeStepDraft = Pick<
+  ForgeStep,
+  'title' | 'track' | 'notes' | 'skillId' | 'sphereId' | 'estimatedMinutes' | 'xpReward' | 'targetDate' | 'resourceIds'
+>;
+
+export type ForgePlanDraft = {
+  title: string;
+  subtitle: string;
+  artifactName: string;
+  weekdayMinutes: number;
+  weekendMinutes: number;
+  weeklyHoursLabel?: string;
+  defaultSphereId: SphereId;
+  startDate?: string;
+  initialStages?: Array<{ title: string; subtitle?: string }>;
+};
+
+export type ForgeResourceDraft = Pick<ForgeResource, 'direction' | 'title' | 'links' | 'focus' | 'skillId'>;
+
+export interface ForgeSlotInput {
+  date: string;
+  startTime?: string;
+  durationMinutes: number;
+  energy: Effort;
+  isBigThree?: boolean;
+}
+
+export type ScreenId = 'dashboard' | 'skills' | 'forge' | 'timeline' | 'habits' | 'review';

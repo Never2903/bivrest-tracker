@@ -10,6 +10,7 @@ import type { ScreenId } from './types/apex';
 import { useTheme } from './utils/theme';
 
 const CrownTree = lazy(() => import('./components/skills/CrownTree').then(({ CrownTree }) => ({ default: CrownTree })));
+const NidavellirForge = lazy(() => import('./components/forge/NidavellirForge').then(({ NidavellirForge }) => ({ default: NidavellirForge })));
 const HabitsEnergyTracker = lazy(() => import('./components/habits/HabitsEnergyTracker').then(({ HabitsEnergyTracker }) => ({ default: HabitsEnergyTracker })));
 const DailyTimeline = lazy(() => import('./components/timeline/DailyTimeline').then(({ DailyTimeline }) => ({ default: DailyTimeline })));
 const WeeklyReview = lazy(() => import('./components/review/WeeklyReview').then(({ WeeklyReview }) => ({ default: WeeklyReview })));
@@ -58,6 +59,7 @@ export const App: React.FC = () => {
     function openLinkedScreen() {
       if (window.location.hash === '#gjallarhorn' || window.location.hash === '#fetters') setActiveScreen('habits');
       if (window.location.hash === '#bivrest-tracker') setActiveScreen('dashboard');
+      if (window.location.hash === '#nidavellir') setActiveScreen('forge');
     }
     openLinkedScreen();
     window.addEventListener('hashchange', openLinkedScreen);
@@ -134,6 +136,11 @@ export const App: React.FC = () => {
                 transition={{ duration: 0.17, ease: [0.16, 1, 0.3, 1] }}
               >
                 {activeScreen === 'dashboard' && <CommandCenter />}
+                {activeScreen === 'forge' && (
+                  <Suspense fallback={<p role="status" className="secondary text-sm">Растапливаем горн Нидавеллира…</p>}>
+                    <NidavellirForge />
+                  </Suspense>
+                )}
                 {activeScreen === 'timeline' && (
                   <Suspense fallback={<p role="status" className="secondary text-sm">Открываем расписание…</p>}>
                     <DailyTimeline />

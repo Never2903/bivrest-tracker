@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { CalendarDays, ChevronDown, Clock3 } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
 import type { Effort, SkillDraft, SphereId, TaskBlock } from '../../types/apex';
-import { BACKLOG_REVIEW_AT, EFFORT_LABELS, findOpenSlot, getPlanningHistory, hasPrioritySpace, isInQueue, sumFocusSeconds, formatFocus } from '../../utils/behavior';
+import { BACKLOG_REVIEW_AT, EFFORT_LABELS, findOpenSlot, formatShiftNotice, getPlanningHistory, hasPrioritySpace, isInQueue, sumFocusSeconds, formatFocus } from '../../utils/behavior';
 import { addDaysISO, formatDurationRu, getTodayISO } from '../../utils/date';
 import { GungnirControl, GungnirDialog } from '../ui/GungnirDialog';
 import { useGungnirClose } from '../ui/useGungnirClose';
@@ -82,6 +82,8 @@ export function CreateTaskModal({
       setError(result.error);
       return;
     }
+    const shiftText = formatShiftNotice(result.shiftedCount, result.unscheduledCount);
+    if (shiftText) useApexStore.getState().showNotice(shiftText);
     finish(() => {
       onCreated?.(result.task);
       onClose();
@@ -120,7 +122,7 @@ export function CreateTaskModal({
                 </label>
               </div>
               <div className="task-create-schedule-foot">
-                <p>Без времени задача попадёт в гибкий план.</p>
+                <p>Без времени — в гибкий план; при пересечении соседние задачи сместятся.</p>
                 <button type="button" className="action action-quiet action-small" onClick={suggestTime}><Clock3 size={15} aria-hidden="true" /> Свободный интервал</button>
               </div>
             </div>

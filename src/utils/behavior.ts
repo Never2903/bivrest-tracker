@@ -10,7 +10,9 @@ export const DAY_START = 6 * 60;
 export const DAY_END = 24 * 60;
 
 export type HabitDayState = 'off' | 'pending' | 'missed' | HabitMark;
-export type ActionResult = { ok: true } | { ok: false; error: string };
+export type ActionResult =
+  | { ok: true; shiftedCount?: number; unscheduledCount?: number }
+  | { ok: false; error: string };
 
 export function isDay(value: unknown): value is string {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && formatLocalISO(parseLocalDate(value)) === value;
@@ -204,6 +206,116 @@ export function taskTimeError(tasks: TaskBlock[], date: string, time: string | u
     const taskStart = timeToMinutes(task.startTime);
     return start < taskStart + task.durationMinutes && start + duration > taskStart;
   })) return 'Это время уже занято. Выберите свободный интервал.';
+  return null;
+}
+
+interface TimeInterval {
+  start: number;
+  end: number;
+}
+
+function insertIntervalSorted(intervals: TimeInterval[], item: TimeInterval): void {
+  let idx = intervals.length;
+  for (let i = 0; i < intervals.length; i += 1) {
+    if (item.start < intervals[i].start) {
+      idx = i;
+      break;
+    }
+  }
+  intervals.splice(idx, 0, item);
+}
+
+function earliestFit(desiredStart: number, duration: number, occupied: TimeInterval[]): number | null {
+  let cursor = Math.max(DAY_START, desiredStart);
+  for (const interval of occupied) {
+    if (cursor + duration <= interval.start) break;
+    if (cursor < interval.end && cursor + duration > interval.start) {
+      cursor = Math.max(cursor, interval.end);
+    }
+  }
+  return cursor + duration <= DAY_END ? cursor : null;
+}
+
+export function resolveFlexibleDaySchedule(
+  tasks: TaskBlock[],
+  date: string,
+  target: { id?: string; startTime: string; durationMinutes: number },
+):
+  | { ok: true; shifted: Map<string, string | undefined>; shiftedCount: number; unscheduledCount: number }
+  | { ok: false; error: string } {
+  if (!isDay(date) || !Number.isInteger(target.durationMinutes) || target.durationMinutes < 5 || target.durationMinutes > 480) {
+    return { ok: false, error: 'Укажите дату и длительность от 5 до 480 минут.' };
+  }
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(target.startTime)) {
+    return { ok: false, error: 'Блок должен целиком помещаться между 06:00 и 24:00.' };
+  }
+  const targetStart = timeToMinutes(target.startTime);
+  const targetEnd = targetStart + target.durationMinutes;
+  if (targetStart < DAY_START || targetEnd > DAY_END) {
+    return { ok: false, error: 'Блок должен целиком помещаться между 06:00 и 24:00.' };
+  }
+
+  const dayScheduled = tasks
+    .map((task, index) => ({ task, index }))
+    .filter(({ task }) => task.id !== target.id && Boolean(task.startTime) && isIntentionalTask(task, date));
+
+  const completedIntervals: TimeInterval[] = [];
+  const movable: Array<{ task: TaskBlock; index: number; start: number }> = [];
+
+  for (const entry of dayScheduled) {
+    const start = timeToMinutes(entry.task.startTime!);
+    const end = start + entry.task.durationMinutes;
+    if (entry.task.isCompleted) {
+      if (targetStart < end && targetEnd > start) {
+        return { ok: false, error: 'Это время занято завершённой задачей.' };
+      }
+      insertIntervalSorted(completedIntervals, { start, end });
+    } else {
+      movable.push({ task: entry.task, index: entry.index, start });
+    }
+  }
+
+  const occupied: TimeInterval[] = [...completedIntervals];
+  insertIntervalSorted(occupied, { start: targetStart, end: targetEnd });
+
+  movable.sort((a, b) => a.start - b.start || a.index - b.index);
+
+  const shifted = new Map<string, string | undefined>();
+  let shiftedCount = 0;
+  let unscheduledCount = 0;
+
+  for (const item of movable) {
+    const placed = earliestFit(item.start, item.task.durationMinutes, occupied);
+    if (placed === null) {
+      shifted.set(item.task.id, undefined);
+      unscheduledCount += 1;
+    } else {
+      insertIntervalSorted(occupied, { start: placed, end: placed + item.task.durationMinutes });
+      if (placed !== item.start) {
+        shifted.set(item.task.id, minutesToTime(placed));
+        shiftedCount += 1;
+      }
+    }
+  }
+
+  return { ok: true, shifted, shiftedCount, unscheduledCount };
+}
+
+export function applyFlexibleShift(tasks: TaskBlock[], shifted: Map<string, string | undefined>): TaskBlock[] {
+  if (!shifted.size) return tasks;
+  return tasks.map((task) => (shifted.has(task.id) ? { ...task, startTime: shifted.get(task.id) } : task));
+}
+
+export function formatShiftNotice(shiftedCount = 0, unscheduledCount = 0): string | null {
+  if (shiftedCount > 0 && unscheduledCount > 0) {
+    return `Сдвинуто задач: ${shiftedCount} · в гибкое время: ${unscheduledCount}`;
+  }
+  if (shiftedCount > 0) {
+    return `Сдвинуто задач по времени: ${shiftedCount}`;
+  }
+  if (unscheduledCount > 0) {
+    return `Переведено в гибкое время дня: ${unscheduledCount}`;
+  }
   return null;
 }
 
