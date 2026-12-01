@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { create } from 'zustand';
 
 interface PwaUpdateState {
@@ -21,7 +22,7 @@ function markWaiting(worker: ServiceWorker | null) {
 }
 
 export function registerPwaUpdater() {
-  if (initialized || !('serviceWorker' in navigator) || !import.meta.env.PROD) return;
+  if (initialized || Capacitor.isNativePlatform() || !('serviceWorker' in navigator) || !import.meta.env.PROD) return;
   initialized = true;
 
   navigator.serviceWorker.addEventListener('controllerchange', () => {

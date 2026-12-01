@@ -19,6 +19,7 @@ import {
   type RestActivityId,
 } from '../../utils/focusProtocols';
 import { art } from '../skills/crownArt';
+import { cancelFocusTimerNotification, scheduleFocusTimerNotification } from '../../utils/notifications';
 import { Dialog } from '../ui/Dialog';
 import './focusTimer.css';
 
@@ -275,6 +276,19 @@ function FocusTimer({
       workLoggedForRound: roundLogged.current,
     });
   }, [activityId, budget, phase, preset, round, startedAt, stored, task?.id]);
+
+  useEffect(() => {
+    if (!running || startedAt === null) {
+      void cancelFocusTimerNotification();
+      return;
+    }
+    const endsAtMs = startedAt + Math.max(0, budget - stored) * 1000;
+    const label = phase === 'break' ? activity.title : (task?.title ?? 'Фокус-сессия');
+    void scheduleFocusTimerNotification(endsAtMs, phase, label);
+    return () => {
+      void cancelFocusTimerNotification();
+    };
+  }, [activity.title, budget, phase, running, startedAt, stored, task?.title]);
 
   useEffect(() => {
     if (!running) return;

@@ -7,6 +7,7 @@ import { Notice } from './components/ui/Notice';
 import { useApexStore } from './store/useApexStore';
 import { useCloudStatus } from './sync/cloud';
 import type { ScreenId } from './types/apex';
+import { initNativePlatform, syncScheduledNotifications, useNotificationStore } from './utils/notifications';
 import { applyPwaUpdate, dismissPwaUpdate, usePwaUpdate } from './utils/pwa';
 import { useTheme } from './utils/theme';
 
@@ -33,6 +34,10 @@ export const App: React.FC = () => {
   const hasActiveRestSession = useApexStore((s) => Boolean(s.activeRestSession));
   const isAssistantOpen = useApexStore((s) => Boolean(s.assistant));
   const theme = useApexStore((state) => state.theme);
+  const tasks = useApexStore((state) => state.tasks);
+  const forgePlans = useApexStore((state) => state.forgePlans);
+  const notificationPrefs = useNotificationStore((state) => state.prefs);
+  const notificationPermission = useNotificationStore((state) => state.permission);
   const { phase, scope, canEdit } = useCloudStatus();
   const { updateAvailable, dismissed } = usePwaUpdate();
   const [mapVisit, setMapVisit] = useState(0);
@@ -49,6 +54,18 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (isCommandPaletteOpen) setPaletteMounted(true);
   }, [isCommandPaletteOpen]);
+
+  useEffect(() => {
+    initNativePlatform(setActiveScreen);
+  }, [setActiveScreen]);
+
+  useEffect(() => {
+    if (!canEdit) return;
+    const timer = window.setTimeout(() => {
+      void syncScheduledNotifications(tasks, forgePlans);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [canEdit, forgePlans, notificationPermission, notificationPrefs, tasks]);
 
   useEffect(() => {
     if (!canEdit) return;

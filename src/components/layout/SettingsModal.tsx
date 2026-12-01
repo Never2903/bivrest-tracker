@@ -9,6 +9,7 @@ import { Dialog } from '../ui/Dialog';
 import { AVAILABLE_ICON_NAMES } from '../ui/DynamicIcon';
 import { FimbulwinterSigil } from '../ui/NorseSigils';
 import { CloudSettings } from './CloudSettings';
+import { NotificationSettings } from './NotificationSettings';
 
 const themes = [
   { value: 'dark', label: 'Звёздная ночь', mode: 'Тёмная тема', description: 'Чернильно-синее небо и тёплое золото' },
@@ -109,6 +110,7 @@ function Settings({ onClose }: { onClose: () => void }) {
     <Dialog title="Настройки" description="Синхронизация, оформление и данные." onClose={onClose}>
       <div className="grid gap-4">
         <CloudSettings />
+        <NotificationSettings />
         {canEdit && <div key={scope} className="grid gap-4">
         <details className="disclosure quiet-border border-b pb-2">
           <summary className="section-title"><span>Профиль</span><ChevronDown className="subtle" size={16} aria-hidden="true" /></summary>

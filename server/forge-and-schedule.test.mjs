@@ -5,6 +5,17 @@ import { createB2BForgePlan, createForgeTechnicalSkills, FORGE_PLAN_TEMPLATES } 
 import { createEmptyWorkspace, DATA_VERSION, isActivityXpSource, normalizeWorkspace } from '../src/store/persistence.ts';
 import { applyFlexibleShift, formatShiftNotice, resolveFlexibleDaySchedule } from '../src/utils/behavior.ts';
 import { getNextForgeStep, getPlanSkillBreakdown, getPlanStats, getStageStats, suggestForgeSlotMinutes } from '../src/utils/forge.ts';
+import {
+  buildMorningNotificationItems,
+  buildTaskNotificationItems,
+  buildTimerNotificationItem,
+  DEFAULT_NOTIFICATION_PREFS,
+  MORNING_NOTIFICATION_DAYS,
+  normalizeNotificationPrefs,
+  NOTIFICATION_CHANNELS,
+  TASK_NOTIFICATION_ID_MIN,
+  TIMER_FOCUS_NOTIFICATION_ID,
+} from '../src/utils/notificationSchedule.ts';
 
 const DAY = '2026-11-30';
 
@@ -191,4 +202,58 @@ test('vercel.json is valid JSON and enforces Content-Security-Policy', () => {
   assert.ok(cspHeader);
   assert.match(cspHeader.value, /script-src 'self'/);
   assert.match(cspHeader.value, /frame-ancestors 'none'/);
+});
+
+test('Notification preferences normalize invalid fields safely', () => {
+  const normalized = normalizeNotificationPrefs({
+    enabled: true,
+    timersEnabled: false,
+    tasksEnabled: true,
+    taskLeadMinutes: 99,
+    morningEnabled: true,
+    morningTime: 'invalid',
+    morningMood: 'unknown',
+  });
+  assert.equal(normalized.timersEnabled, false);
+  assert.equal(normalized.taskLeadMinutes, DEFAULT_NOTIFICATION_PREFS.taskLeadMinutes);
+  assert.equal(normalized.morningTime, DEFAULT_NOTIFICATION_PREFS.morningTime);
+  assert.equal(normalized.morningMood, DEFAULT_NOTIFICATION_PREFS.morningMood);
+});
+
+test('Task notification builder applies lead time, ignores completed/past tasks, and sorts chronologically', () => {
+  const now = new Date(2026, 11, 1, 9, 0, 0, 0).getTime();
+  const tasks = [
+    { ...makeTask('late', '15:00', 60), date: '2026-12-01' },
+    { ...makeTask('soon', '10:30', 60), date: '2026-12-01' },
+    { ...makeTask('past', '08:00', 60), date: '2026-12-01' },
+    { ...makeTask('done', '11:00', 60, true), date: '2026-12-01' },
+  ];
+  const prefs = { ...DEFAULT_NOTIFICATION_PREFS, taskLeadMinutes: 15 };
+  const items = buildTaskNotificationItems(tasks, prefs, now);
+
+  assert.equal(items.length, 2);
+  assert.equal(items[0].id, TASK_NOTIFICATION_ID_MIN);
+  assert.equal(items[0].extra.taskId, 'soon');
+  assert.equal(items[0].fireAtMs, new Date(2026, 11, 1, 10, 15, 0, 0).getTime());
+  assert.equal(items[1].extra.taskId, 'late');
+  assert.equal(items[1].channelId, NOTIFICATION_CHANNELS.tasks);
+});
+
+test('Morning notification builder schedules 14 days and skips today if time passed', () => {
+  const afterMorningNow = new Date(2026, 11, 1, 10, 0, 0, 0).getTime();
+  const prefs = { ...DEFAULT_NOTIFICATION_PREFS, morningTime: '08:30', morningMood: 'gentle' };
+  const items = buildMorningNotificationItems(prefs, afterMorningNow, { nextStepTitle: 'Тестовый шаг' });
+
+  assert.equal(items.length, MORNING_NOTIFICATION_DAYS);
+  assert.equal(items[0].fireAtMs, new Date(2026, 11, 2, 8, 30, 0, 0).getTime());
+  assert.match(items[0].body, /Тестовый шаг/);
+  assert.equal(items[0].channelId, NOTIFICATION_CHANNELS.morning);
+});
+
+test('Timer notification builder skips expired timers and targets timers channel', () => {
+  const now = 1_700_000_000_000;
+  assert.equal(buildTimerNotificationItem(TIMER_FOCUS_NOTIFICATION_ID, now - 500, 't', 'b', now), null);
+  const active = buildTimerNotificationItem(TIMER_FOCUS_NOTIFICATION_ID, now + 60_000, 'Готово', 'Задача', now);
+  assert.ok(active);
+  assert.equal(active.channelId, NOTIFICATION_CHANNELS.timers);
 });

@@ -3,6 +3,7 @@ import { ArrowLeft, Check, Layers2, Pause, Play, Sparkles, Square } from 'lucide
 import type { Habit, HabitMark, HabitPlan, Skill } from '../../types/apex';
 import { formatHabitCue } from '../../utils/behavior';
 import { elapsedHabitSession, type HabitSession } from '../../utils/habitSession';
+import { cancelHabitTimerNotification, scheduleHabitTimerNotification } from '../../utils/notifications';
 import { GjIdentity, GjRule, GjSkillProgress, HabitIcon, RuneIcon } from './GjallarhornVisuals';
 
 interface RunProps {
@@ -28,6 +29,18 @@ export function HabitRun({ habit, session, skill, skillGroup, icon, onBack, onTo
   const clock = [Math.floor(seconds / 60), seconds % 60].map((value) => String(value).padStart(2, '0')).join(':');
   const isMinimum = session.mode === 'minimum';
   const ratio = elapsed / session.duration;
+
+  useEffect(() => {
+    if (!running || session.startedAt === null) {
+      void cancelHabitTimerNotification();
+      return;
+    }
+    const endsAtMs = session.startedAt + Math.max(0, session.duration - session.played);
+    void scheduleHabitTimerNotification(endsAtMs, habit.title);
+    return () => {
+      void cancelHabitTimerNotification();
+    };
+  }, [habit.title, running, session.duration, session.played, session.startedAt]);
 
   useEffect(() => {
     setNow(Date.now());

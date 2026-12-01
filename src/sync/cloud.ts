@@ -9,6 +9,7 @@ type Phase = 'disabled' | 'checking' | 'signedOut' | 'loading' | 'setup' | 'sync
 type CloudStatus = { phase: Phase; scope: string; email?: string; canEdit: boolean; message?: string; recoveryMode?: boolean };
 const url = import.meta.env.VITE_SUPABASE_URL?.trim();
 const publicKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
+const redirectOrigin = (import.meta.env.VITE_APP_PUBLIC_URL ?? '').trim().replace(/\/+$/, '');
 const configured = Boolean(url && publicKey?.startsWith('sb_publishable_'));
 export const useCloudStatus = create<CloudStatus>(() => ({ phase: configured ? 'checking' : 'disabled', scope: 'device', canEdit: !configured, recoveryMode: false }));
 
@@ -299,7 +300,7 @@ export async function cloudSignUp(
     const { data, error } = await client.auth.signUp({
       email,
       password,
-      options: { emailRedirectTo: window.location.origin },
+      options: { emailRedirectTo: redirectOrigin || window.location.origin },
     });
     if (error) {
       if (error.code === 'user_already_exists' || error.code === 'email_exists') {
@@ -331,7 +332,7 @@ export async function cloudRequestPasswordReset(
   if (!client) return { ok: false, error: 'Синхронизация пока не настроена.' };
   try {
     const { error } = await client.auth.resetPasswordForEmail(email, {
-      redirectTo: window.location.origin,
+      redirectTo: redirectOrigin || window.location.origin,
     });
     if (error) {
       if (error.code === 'over_email_send_rate_limit') {

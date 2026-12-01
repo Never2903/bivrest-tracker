@@ -43,7 +43,8 @@ type Connections = {
   syntxBaseUrl?: string;
   customBaseUrl?: string;
 };
-const assistantPath = '/api/assistant';
+const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
+const assistantPath = `${apiBase}/api/assistant`;
 const usageUrl = 'https://chatgpt.com/settings/usage';
 const preferenceKey = 'crown-assistant-provider';
 const maxQuestion = 1800;
