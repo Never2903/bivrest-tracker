@@ -24,8 +24,14 @@ import {
 
 const endpoint = '/api/assistant';
 const byokCookieName = 'crown_byok';
+const byokHeaderName = 'X-Crown-Byok';
 const sessionSeconds = 8 * 60 * 60;
 const defaultDailyLimit = 40;
+const NATIVE_CAPACITOR_ORIGINS = new Set([
+  'https://localhost',
+  'capacitor://localhost',
+  'http://localhost',
+]);
 const gatewayConfigKeys = {
   openrouter: { modelKey: 'openRouterModel' },
   nvidia: { modelKey: 'nvidiaModel', urlKey: 'nvidiaBaseUrl', exampleUrl: defaultNvidiaBaseUrl },
@@ -59,10 +65,6 @@ function parseDailyLimit(raw) {
 
 function parseOriginContext(request) {
   const headers = request.headers ?? {};
-  const secFetchSite = headerValue(headers, 'sec-fetch-site')?.trim().toLowerCase();
-  if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
-    return { allowed: false, secure: false, expectedOrigin: '' };
-  }
   const forwardedProto = headerValue(headers, 'x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
   const proto = forwardedProto === 'http' || forwardedProto === 'https'
     ? forwardedProto
@@ -70,22 +72,39 @@ function parseOriginContext(request) {
   const forwardedHost = headerValue(headers, 'x-forwarded-host')?.split(',')[0]?.trim();
   const rawHost = forwardedHost || headerValue(headers, 'host')?.trim() || '';
   if (!rawHost || /[\s/\\]/.test(rawHost)) {
-    return { allowed: false, secure: proto === 'https', expectedOrigin: '' };
+    return { allowed: false, secure: proto === 'https', expectedOrigin: '', nativeOrigin: null };
   }
   let expectedOrigin = '';
   try {
     expectedOrigin = new URL(`${proto}://${rawHost}`).origin;
   } catch {
-    return { allowed: false, secure: proto === 'https', expectedOrigin: '' };
+    return { allowed: false, secure: proto === 'https', expectedOrigin: '', nativeOrigin: null };
   }
-  const origin = headerValue(headers, 'origin')?.trim();
+  const origin = headerValue(headers, 'origin')?.trim() || '';
+  if (NATIVE_CAPACITOR_ORIGINS.has(origin)) {
+    return { allowed: true, secure: proto === 'https', expectedOrigin, nativeOrigin: origin };
+  }
+  const secFetchSite = headerValue(headers, 'sec-fetch-site')?.trim().toLowerCase();
+  if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
+    return { allowed: false, secure: proto === 'https', expectedOrigin: '', nativeOrigin: null };
+  }
   if (request.method === 'POST' || request.method === 'DELETE') {
-    return { allowed: origin === expectedOrigin, secure: proto === 'https', expectedOrigin };
+    return { allowed: origin === expectedOrigin, secure: proto === 'https', expectedOrigin, nativeOrigin: null };
   }
   if (origin && origin !== expectedOrigin) {
-    return { allowed: false, secure: proto === 'https', expectedOrigin };
+    return { allowed: false, secure: proto === 'https', expectedOrigin, nativeOrigin: null };
   }
-  return { allowed: true, secure: proto === 'https', expectedOrigin };
+  return { allowed: true, secure: proto === 'https', expectedOrigin, nativeOrigin: null };
+}
+
+function applyNativeCorsHeaders(response, nativeOrigin) {
+  if (!nativeOrigin) return;
+  response.setHeader('Access-Control-Allow-Origin', nativeOrigin);
+  response.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+  response.setHeader('Access-Control-Allow-Headers', `Authorization, Content-Type, ${byokHeaderName}`);
+  response.setHeader('Access-Control-Expose-Headers', byokHeaderName);
+  response.setHeader('Access-Control-Max-Age', '600');
+  response.setHeader('Vary', 'Origin');
 }
 
 function getBearerToken(request) {
@@ -94,11 +113,13 @@ function getBearerToken(request) {
   return match?.[1] ?? null;
 }
 
-async function readByokSession(request, cookieKey, userId) {
+async function readByokSession(request, cookieKey, userId, isNativeOrigin) {
   const empty = { keys: {}, config: {} };
   if (!cookieKey) return empty;
   const rawCookie = headerValue(request.headers, 'cookie') ?? '';
-  const token = rawCookie.match(/(?:^|;\s*)crown_byok=([^;]+)/)?.[1];
+  const cookieToken = rawCookie.match(/(?:^|;\s*)crown_byok=([^;]+)/)?.[1];
+  const headerToken = isNativeOrigin ? headerValue(request.headers, 'x-crown-byok')?.trim() : undefined;
+  const token = cookieToken || headerToken;
   if (!token) return empty;
   try {
     const { payload } = await jwtDecrypt(token, cookieKey);
@@ -128,14 +149,15 @@ async function readByokSession(request, cookieKey, userId) {
   }
 }
 
-async function writeByokCookie(response, cookieKey, userId, sessionData, secure) {
+async function writeByokCookie(response, cookieKey, userId, sessionData, secure, isNativeOrigin) {
   const cleanKeys = {};
   for (const provider of keyProviders) {
     if (sessionData.keys[provider]) cleanKeys[provider] = sessionData.keys[provider];
   }
   const attrs = `Path=${endpoint}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
   if (!Object.keys(cleanKeys).length) {
-    response.setHeader('Set-Cookie', `${byokCookieName}=; ${attrs}; Max-Age=0`);
+    if (isNativeOrigin) response.setHeader(byokHeaderName, '');
+    else response.setHeader('Set-Cookie', `${byokCookieName}=; ${attrs}; Max-Age=0`);
     return;
   }
   const cleanConfig = {};
@@ -153,7 +175,8 @@ async function writeByokCookie(response, cookieKey, userId, sessionData, secure)
     .setIssuedAt()
     .setExpirationTime(`${sessionSeconds}s`)
     .encrypt(cookieKey);
-  response.setHeader('Set-Cookie', `${byokCookieName}=${token}; ${attrs}; Max-Age=${sessionSeconds}`);
+  if (isNativeOrigin) response.setHeader(byokHeaderName, token);
+  else response.setHeader('Set-Cookie', `${byokCookieName}=${token}; ${attrs}; Max-Age=${sessionSeconds}`);
 }
 
 export function createVercelAssistantHandler(options = {}) {
@@ -255,7 +278,17 @@ export function createVercelAssistantHandler(options = {}) {
 
   async function handle(request, response, explicitPath) {
     const path = explicitPath ?? (request.url?.split('?')[0] || endpoint);
-    const { allowed: originAllowed, secure, expectedOrigin } = parseOriginContext(request);
+    const { allowed: originAllowed, secure, expectedOrigin, nativeOrigin } = parseOriginContext(request);
+    const isNativeOrigin = Boolean(nativeOrigin);
+    applyNativeCorsHeaders(response, nativeOrigin);
+    if (request.method === 'OPTIONS') {
+      if (!originAllowed) {
+        return reply(response, 403, { error: 'Помощник доступен только из этого приложения.' });
+      }
+      response.writeHead(204);
+      response.end();
+      return;
+    }
     if (!originAllowed) {
       return reply(response, 403, { error: 'Помощник доступен только из этого приложения.' });
     }
@@ -285,7 +318,7 @@ export function createVercelAssistantHandler(options = {}) {
     const { user } = auth;
     const allowlisted = allowedUsers.has(user.id) || (Boolean(user.email) && allowedEmails.has(user.email));
     const hasServerKeys = allowlisted && keyProviders.some((provider) => Boolean(configured[provider]));
-    const byokSession = await readByokSession(request, cookieKey, user.id);
+    const byokSession = await readByokSession(request, cookieKey, user.id, isNativeOrigin);
 
     const activeModels = () => ({
       gemini: byokSession.config.geminiModel ?? geminiModel,
@@ -334,7 +367,7 @@ export function createVercelAssistantHandler(options = {}) {
             delete byokSession.config[gatewayMeta.modelKey];
             if (gatewayMeta.urlKey) delete byokSession.config[gatewayMeta.urlKey];
           }
-          await writeByokCookie(response, cookieKey, user.id, byokSession, secure);
+          await writeByokCookie(response, cookieKey, user.id, byokSession, secure, isNativeOrigin);
         }
         const quota = hasServerKeys && dailyLimit > 0 ? normalizeQuota(await callQuotaRpc('get_crown_ai_quota', token)) : undefined;
         return reply(response, 200, buildStatus(quota));
@@ -382,7 +415,7 @@ export function createVercelAssistantHandler(options = {}) {
         }
       }
 
-      await writeByokCookie(response, cookieKey, user.id, byokSession, secure);
+      await writeByokCookie(response, cookieKey, user.id, byokSession, secure, isNativeOrigin);
       const quota = hasServerKeys && dailyLimit > 0 ? normalizeQuota(await callQuotaRpc('get_crown_ai_quota', token)) : undefined;
       return reply(response, 200, buildStatus(quota));
     }

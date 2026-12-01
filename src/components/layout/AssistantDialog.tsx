@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { BarChart3, Calendar, CalendarPlus, Check, ChevronDown, ChevronRight, Crosshair, ExternalLink, Eye, EyeOff, GitBranch, History, Laptop, Layers, LockKeyhole, RotateCcw, Send, UserRound } from 'lucide-react';
 import {
   countAtlasStats,
@@ -13,7 +14,7 @@ import {
 } from '../../data/assistant';
 import { buildCrownWorlds, findCrownSkill, getCrownSkillSphere } from '../../data/crownTree';
 import { useApexStore } from '../../store/useApexStore';
-import { getCloudAccessToken, useCloudStatus } from '../../sync/cloud';
+import { getCloudAccessToken, getCloudSiteOrigin, useCloudStatus } from '../../sync/cloud';
 import { findOpenSlot } from '../../utils/behavior';
 import { addDaysISO } from '../../utils/date';
 import { numberRu } from '../../utils/progress';
@@ -43,8 +44,27 @@ type Connections = {
   syntxBaseUrl?: string;
   customBaseUrl?: string;
 };
-const apiBase = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
+const envApiBase = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
+const apiBase = envApiBase || (Capacitor.isNativePlatform() ? getCloudSiteOrigin() : '');
 const assistantPath = `${apiBase}/api/assistant`;
+const BYOK_TOKEN_KEY = 'crown-mimir-byok-token-v1';
+
+function readNativeByokToken(): string {
+  if (!Capacitor.isNativePlatform()) return '';
+  try {
+    return localStorage.getItem(BYOK_TOKEN_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writeNativeByokToken(token: string) {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    if (token) localStorage.setItem(BYOK_TOKEN_KEY, token);
+    else localStorage.removeItem(BYOK_TOKEN_KEY);
+  } catch { /* Ignore storage failures on restricted devices. */ }
+}
 const usageUrl = 'https://chatgpt.com/settings/usage';
 const preferenceKey = 'crown-assistant-provider';
 const maxQuestion = 1800;
@@ -114,9 +134,16 @@ async function requestAssistant<T>(options?: RequestInit, path = assistantPath):
   const token = await getCloudAccessToken();
   const headers = new Headers(options?.headers);
   if (token) headers.set('Authorization', `Bearer ${token}`);
+  const nativeByokToken = readNativeByokToken();
+  if (nativeByokToken) headers.set('X-Crown-Byok', nativeByokToken);
   const response = await fetch(path, { ...options, headers }).catch(() => {
     throw new AssistantRequestError('Не удалось связаться с сервером «Кроны».');
   });
+  if (Capacitor.isNativePlatform()) {
+    const nextByok = response.headers.get('X-Crown-Byok');
+    if (nextByok !== null) writeNativeByokToken(nextByok);
+    if (response.status === 401) writeNativeByokToken('');
+  }
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) {
     throw new AssistantRequestError(
@@ -176,6 +203,7 @@ function AssistantChat({ skill, initialPrompt, draftKey, onClose }: { skill?: As
   const [connections, setConnections] = useState<Connections>();
   const [offline, setOffline] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
   const [preference, setPreference] = useState<Provider | null>(() => {
     try {
       const saved = localStorage.getItem(preferenceKey);
@@ -378,7 +406,7 @@ function AssistantChat({ skill, initialPrompt, draftKey, onClose }: { skill?: As
       else setOffline(true);
     });
     return () => { check.abort(); activeRequest.current?.abort(); };
-  }, [authReady, cloudScope]);
+  }, [authReady, cloudScope, retryCount]);
 
   const waitingForSignIn = connections?.chatgpt === 'pending';
   useEffect(() => {
@@ -644,7 +672,22 @@ function AssistantChat({ skill, initialPrompt, draftKey, onClose }: { skill?: As
               </div>
             </section>
           )}
-          {offline && <p className="mimir-panel mimir-feedback" role="status">Сервер помощника недоступен. Откройте «Крону» через работающий сервер.</p>}
+          {offline && (
+            <section className="mimir-panel mimir-connection" role="status">
+              <h3>Сервер помощника временно недоступен</h3>
+              <p>Проверьте подключение к интернету. После деплоя сайта Мимир автоматически заработает в приложении.</p>
+              <div className="mimir-button-row">
+                <button
+                  type="button"
+                  className="mimir-button"
+                  data-tone="gold"
+                  onClick={() => setRetryCount((count) => count + 1)}
+                >
+                  <RotateCcw size={15} aria-hidden="true" /> Повторить
+                </button>
+              </div>
+            </section>
+          )}
 
           {connections && !authRequired && (
             <div className="mimir-providers" role="group" aria-label="Способ подключения">

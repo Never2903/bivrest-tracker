@@ -50,6 +50,7 @@ async function invoke(handler, path, {
   streamBody = false,
   token,
   cookie,
+  byokHeader,
   origin = 'https://crown.example.vercel.app',
   host = 'crown.example.vercel.app',
   proto = 'https',
@@ -62,6 +63,7 @@ async function invoke(handler, path, {
     ...(origin ? { origin } : {}),
     ...(token ? { authorization: `Bearer ${token}` } : {}),
     ...(cookie ? { cookie } : {}),
+    ...(byokHeader ? { 'x-crown-byok': byokHeader } : {}),
     ...(method === 'POST' ? { 'content-type': 'application/json' } : {}),
   };
 
@@ -848,4 +850,72 @@ test('NVIDIA NIM and custom OpenAI-compatible providers work via BYOK with Base 
   assert.equal(clearedNvidia.status, 200);
   assert.equal(clearedNvidia.data.nvidia, 'none');
   assert.equal(clearedNvidia.data.custom, 'session');
+});
+
+test('Capacitor native origins support CORS preflight, Bearer auth, and encrypted X-Crown-Byok header', async () => {
+  const { handler, providerCalls } = createHarness();
+  const nativeOrigin = 'https://localhost';
+
+  const preflight = await invoke(handler, '/api/assistant', {
+    method: 'OPTIONS',
+    origin: nativeOrigin,
+    secFetchSite: 'cross-site',
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers['access-control-allow-origin'], nativeOrigin);
+  assert.match(preflight.headers['access-control-allow-headers'], /Authorization/);
+  assert.match(preflight.headers['access-control-allow-headers'], /X-Crown-Byok/);
+
+  const evilPreflight = await invoke(handler, '/api/assistant', {
+    method: 'OPTIONS',
+    origin: 'https://evil.example',
+    secFetchSite: 'cross-site',
+  });
+  assert.equal(evilPreflight.status, 403);
+
+  const statusRes = await invoke(handler, '/api/assistant', {
+    method: 'GET',
+    origin: nativeOrigin,
+    secFetchSite: 'cross-site',
+    token: 'token-owner',
+  });
+  assert.equal(statusRes.status, 200);
+  assert.equal(statusRes.headers['access-control-allow-origin'], nativeOrigin);
+  assert.equal(statusRes.data.gemini, 'environment');
+
+  const savedKey = await invoke(handler, '/api/assistant/key', {
+    method: 'POST',
+    origin: 'capacitor://localhost',
+    secFetchSite: 'cross-site',
+    token: 'token-guest',
+    body: { provider: 'gemini', key: 'AQ.native_guest_gemini_key_123456' },
+  });
+  assert.equal(savedKey.status, 200);
+  assert.equal(savedKey.data.gemini, 'session');
+  assert.equal(savedKey.headers['set-cookie'], undefined);
+  const byokToken = savedKey.headers['x-crown-byok'];
+  assert.ok(byokToken && byokToken.length > 20);
+
+  const ask = await invoke(handler, '/api/assistant', {
+    method: 'POST',
+    origin: 'capacitor://localhost',
+    secFetchSite: 'cross-site',
+    token: 'token-guest',
+    byokHeader: byokToken,
+    body: { provider: 'gemini', messages: question },
+  });
+  assert.equal(ask.status, 200);
+  assert.equal(ask.data.text, 'Ответ Gemini');
+  assert.equal(providerCalls.length, 1);
+
+  const deleted = await invoke(handler, '/api/assistant/key?provider=gemini', {
+    method: 'DELETE',
+    origin: 'capacitor://localhost',
+    secFetchSite: 'cross-site',
+    token: 'token-guest',
+    byokHeader: byokToken,
+  });
+  assert.equal(deleted.status, 200);
+  assert.equal(deleted.data.gemini, 'none');
+  assert.equal(deleted.headers['x-crown-byok'], '');
 });

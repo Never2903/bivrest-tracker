@@ -1,6 +1,6 @@
-import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import React, { lazy, startTransition, Suspense, useCallback, useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
-import { domAnimation, LazyMotion, m, MotionConfig } from 'framer-motion';
+import { domAnimation, LazyMotion, MotionConfig } from 'framer-motion';
 import { CommandCenter } from './components/dashboard/CommandCenter';
 import { CrownHeader } from './components/layout/CrownHeader';
 import { NAV_ITEMS } from './components/layout/navigation';
@@ -13,11 +13,37 @@ import { initNativePlatform, syncScheduledNotifications, useNotificationStore } 
 import { applyPwaUpdate, dismissPwaUpdate, usePwaUpdate } from './utils/pwa';
 import { useTheme } from './utils/theme';
 
-const CrownTree = lazy(() => import('./components/skills/CrownTree').then(({ CrownTree }) => ({ default: CrownTree })));
-const NidavellirForge = lazy(() => import('./components/forge/NidavellirForge').then(({ NidavellirForge }) => ({ default: NidavellirForge })));
-const HabitsEnergyTracker = lazy(() => import('./components/habits/HabitsEnergyTracker').then(({ HabitsEnergyTracker }) => ({ default: HabitsEnergyTracker })));
-const DailyTimeline = lazy(() => import('./components/timeline/DailyTimeline').then(({ DailyTimeline }) => ({ default: DailyTimeline })));
-const WeeklyReview = lazy(() => import('./components/review/WeeklyReview').then(({ WeeklyReview }) => ({ default: WeeklyReview })));
+const loadCrownTree = () => import('./components/skills/CrownTree');
+const loadNidavellirForge = () => import('./components/forge/NidavellirForge');
+const loadHabitsEnergyTracker = () => import('./components/habits/HabitsEnergyTracker');
+const loadDailyTimeline = () => import('./components/timeline/DailyTimeline');
+const loadWeeklyReview = () => import('./components/review/WeeklyReview');
+
+const SCREEN_PRELOADERS: Partial<Record<ScreenId, () => Promise<unknown>>> = {
+  skills: loadCrownTree,
+  forge: loadNidavellirForge,
+  habits: loadHabitsEnergyTracker,
+  timeline: loadDailyTimeline,
+  review: loadWeeklyReview,
+};
+
+const preloadedScreens = new Set<ScreenId>();
+
+function preloadScreen(screen: ScreenId) {
+  if (preloadedScreens.has(screen)) return;
+  const loader = SCREEN_PRELOADERS[screen];
+  if (!loader) return;
+  preloadedScreens.add(screen);
+  void loader().catch(() => {
+    preloadedScreens.delete(screen);
+  });
+}
+
+const CrownTree = lazy(() => loadCrownTree().then(({ CrownTree }) => ({ default: CrownTree })));
+const NidavellirForge = lazy(() => loadNidavellirForge().then(({ NidavellirForge }) => ({ default: NidavellirForge })));
+const HabitsEnergyTracker = lazy(() => loadHabitsEnergyTracker().then(({ HabitsEnergyTracker }) => ({ default: HabitsEnergyTracker })));
+const DailyTimeline = lazy(() => loadDailyTimeline().then(({ DailyTimeline }) => ({ default: DailyTimeline })));
+const WeeklyReview = lazy(() => loadWeeklyReview().then(({ WeeklyReview }) => ({ default: WeeklyReview })));
 const CommandPalette = lazy(() => import('./components/layout/CommandPalette').then(({ CommandPalette }) => ({ default: CommandPalette })));
 const SettingsModal = lazy(() => import('./components/layout/SettingsModal').then(({ SettingsModal }) => ({ default: SettingsModal })));
 const FocusTimerOverlay = lazy(() => import('./components/timeline/FocusTimerOverlay').then(({ FocusTimerOverlay }) => ({ default: FocusTimerOverlay })));
@@ -44,6 +70,7 @@ export const App: React.FC = () => {
   const notificationPermission = useNotificationStore((state) => state.permission);
   const { phase, scope, canEdit } = useCloudStatus();
   const { updateAvailable, dismissed } = usePwaUpdate();
+  const [visualScreen, setVisualScreen] = useState<ScreenId>(activeScreen);
   const [mapVisit, setMapVisit] = useState(0);
   const [paletteMounted, setPaletteMounted] = useState(isCommandPaletteOpen);
   const [hasPendingFocusSession] = useState(() => {
@@ -105,8 +132,51 @@ export const App: React.FC = () => {
   }, [setActiveScreen]);
 
   useEffect(() => {
+    setVisualScreen(activeScreen);
     window.scrollTo(0, 0);
   }, [activeScreen]);
+
+  useEffect(() => {
+    if (!canEdit) return;
+    const targets = NAV_ITEMS
+      .map((item) => item.id)
+      .filter((id) => id !== 'dashboard' && id !== activeScreen && !hiddenNavScreens.includes(id));
+    if (!targets.length) return;
+
+    const childTimers: number[] = [];
+    let cancelled = false;
+
+    const scheduleWarmup = () => {
+      if (cancelled) return;
+      targets.forEach((screen, index) => {
+        const timer = window.setTimeout(() => {
+          if (!cancelled) preloadScreen(screen);
+        }, index * 120);
+        childTimers.push(timer);
+      });
+    };
+
+    let startTimeout: number | undefined;
+    let idleId: number | undefined;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      idleId = win.requestIdleCallback(scheduleWarmup, { timeout: 1500 });
+    } else {
+      startTimeout = window.setTimeout(scheduleWarmup, 450);
+    }
+
+    return () => {
+      cancelled = true;
+      if (idleId !== undefined && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleId);
+      }
+      if (startTimeout !== undefined) window.clearTimeout(startTimeout);
+      for (const timer of childTimers) window.clearTimeout(timer);
+    };
+  }, [activeScreen, canEdit, hiddenNavScreens]);
 
   // Global keyboard shortcuts: Cmd/Ctrl + K (works on any layout via e.code === 'KeyK') and 1..5
   useEffect(() => {
@@ -129,7 +199,11 @@ export const App: React.FC = () => {
 
       const screen = NAV_ITEMS.find((item) => item.shortcut === e.key);
       if (screen && (screen.id === 'dashboard' || !hiddenNavScreens.includes(screen.id))) {
-        setActiveScreen(screen.id);
+        preloadScreen(screen.id);
+        setVisualScreen(screen.id);
+        startTransition(() => {
+          setActiveScreen(screen.id);
+        });
       }
     };
 
@@ -138,18 +212,22 @@ export const App: React.FC = () => {
   }, [hiddenNavScreens, isCommandPaletteOpen, setCommandPaletteOpen, setActiveScreen]);
 
   function navigate(screen: ScreenId) {
+    preloadScreen(screen);
     if (screen === activeScreen && (screen === 'skills' || screen === 'dashboard')) {
       if (screen === 'skills') setMapVisit((visit) => visit + 1);
       window.scrollTo(0, 0);
     }
-    setActiveScreen(screen);
+    setVisualScreen(screen);
+    startTransition(() => {
+      setActiveScreen(screen);
+    });
   }
 
   return (
     <MotionConfig reducedMotion="user">
       <LazyMotion features={domAnimation} strict>
         <div className="atlas-shell" data-screen={activeScreen} key={scope}>
-          <CrownHeader active={activeScreen} onNavigate={navigate} />
+          <CrownHeader active={visualScreen} onNavigate={navigate} onPreload={preloadScreen} />
           {updateAvailable && !dismissed && (
             <aside className="atlas-content pb-0">
               <div className="inset flex flex-wrap items-center justify-between gap-2 p-3" role="status">
@@ -180,12 +258,7 @@ export const App: React.FC = () => {
             </Suspense>
           ) : (
             <main className="atlas-content" id="workspace-content" tabIndex={-1}>
-              <m.div
-                key={activeScreen}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.17, ease: [0.16, 1, 0.3, 1] }}
-              >
+              <div key={activeScreen} className="atlas-screen-enter">
                 {activeScreen === 'dashboard' && <CommandCenter />}
                 {activeScreen === 'forge' && (
                   <Suspense fallback={<p role="status" className="secondary text-sm">Растапливаем горн Нидавеллира…</p>}>
@@ -207,7 +280,7 @@ export const App: React.FC = () => {
                     <WeeklyReview />
                   </Suspense>
                 )}
-              </m.div>
+              </div>
             </main>
           )}
         </div>

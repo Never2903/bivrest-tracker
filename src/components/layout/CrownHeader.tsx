@@ -10,6 +10,7 @@ import { NAV_ITEMS } from './navigation';
 interface CrownHeaderProps {
   active: ScreenId;
   onNavigate: (screen: ScreenId) => void;
+  onPreload?: (screen: ScreenId) => void;
 }
 
 const syncHints: Record<string, string> = {
@@ -23,7 +24,7 @@ const syncHints: Record<string, string> = {
   conflict: 'Конфликт версий',
 };
 
-export function CrownHeader({ active, onNavigate }: CrownHeaderProps) {
+export function CrownHeader({ active, onNavigate, onPreload }: CrownHeaderProps) {
   const openCommands = useApexStore((state) => state.setCommandPaletteOpen);
   const openSettings = useApexStore((state) => state.setSettingsOpen);
   const openAssistant = useApexStore((state) => state.openAssistant);
@@ -52,7 +53,14 @@ export function CrownHeader({ active, onNavigate }: CrownHeaderProps) {
           style={{ '--nav-count': visibleNavItems.length } as CSSProperties}
         >
           {visibleNavItems.map(({ id, title, icon: Icon }) => (
-            <button key={id} type="button" aria-current={id === active ? 'page' : undefined} onClick={() => onNavigate(id)}>
+            <button
+              key={id}
+              type="button"
+              aria-current={id === active ? 'page' : undefined}
+              onPointerDown={() => onPreload?.(id)}
+              onFocus={() => onPreload?.(id)}
+              onClick={() => onNavigate(id)}
+            >
               <Icon size={19} strokeWidth={1.65} aria-hidden="true" />
               <span>{title}</span>
             </button>
