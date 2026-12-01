@@ -212,12 +212,13 @@ Crona хранит задачи, привычки, историю XP, Иггдр
    - [`20261121000100_crown_workspaces.sql`](supabase/migrations/20261121000100_crown_workspaces.sql) — таблица `crown_workspaces` и политики RLS;
    - [`20261121000200_crown_revisions_and_ai.sql`](supabase/migrations/20261121000200_crown_revisions_and_ai.sql) — история последних 15 ревизий + RPC дневных квот ИИ;
    - [`20261130000100_workspace_snapshot_size_limit.sql`](supabase/migrations/20261130000100_workspace_snapshot_size_limit.sql) — защита от переполнения снимков (лимит 2 МБ).
-3. Включите вход по email/паролю в **Authentication** (поддерживаются регистрация из приложения, сброс пароля по PKCE или ручное создание пользователей с **Auto Confirm User**).
-4. Скопируйте **Project URL** и **Publishable key** (`sb_publishable_…`) в `.env.local` (или переменные Vercel):
+3. Для открытой регистрации без лимита в 2 письма/час подключите **Custom SMTP** (*Authentication → SMTP Settings*, например **Resend** или **Brevo**) и включите **Cloudflare Turnstile** (*Authentication → Bot and Abuse Protection*) для защиты от ботов.
+4. Скопируйте **Project URL** и **Publishable key** (`sb_publishable_…`), а при включении Turnstile — ещё и **Site Key**, в `.env.local` (или переменные Vercel):
 
 ```dotenv
 VITE_SUPABASE_URL=https://ВАШ-ПРОЕКТ.supabase.co
 VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+VITE_TURNSTILE_SITE_KEY=0x4AAAAAAA... # опционально, если включён Turnstile
 ```
 
 5. Войдите в **Настройки → Синхронизация** на первом устройстве и выберите **Перенести записи**; затем войдите на остальных устройствах (или нажмите **«Войти через сайт»** в Android APK).
@@ -252,6 +253,7 @@ where w.user_id = '<USER_UUID>' and r.id = <REVISION_ROW_ID> and r.user_id = w.u
 | :--- | :--- | :--- |
 | `VITE_SUPABASE_URL` | Клиент + API | HTTPS-адрес вашего проекта Supabase *(отдаётся и в `/api/config`)* |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Клиент + API | Публичный ключ `sb_publishable_…` *(отдаётся и в `/api/config`)* |
+| `VITE_TURNSTILE_SITE_KEY` | Клиент + API | Публичный Site Key Cloudflare Turnstile для защиты форм входа/регистрации/сброса пароля |
 | `VITE_APP_PUBLIC_URL` | Клиент + API | Публичный домен приложения (`https://bivrest-tracker.vercel.app`) для email-редиректов и Android handoff |
 | `VITE_API_BASE_URL` | Клиент (опц.) | Базовый URL для `/api/assistant` *(для APK по умолчанию берётся `VITE_APP_PUBLIC_URL`)* |
 | `CROWN_SESSION_SECRET` | Только сервер | 64-символьный hex-секрет для шифрования личных ключей BYOK (`AES-256-GCM`) |

@@ -65,6 +65,7 @@ test('Public config endpoint exposes only valid HTTPS URL + publishable key with
     VITE_SUPABASE_URL: 'https://demo-proj.supabase.co',
     VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_abcdefghijklmnopqrstuvwxyz1234',
     VITE_APP_PUBLIC_URL: 'https://bivrest-tracker.vercel.app/',
+    VITE_TURNSTILE_SITE_KEY: '0x4AAAAAAA_demo_site_key_12345',
   });
 
   const ok = invokeConfig(validHandler, 'GET');
@@ -75,6 +76,7 @@ test('Public config endpoint exposes only valid HTTPS URL + publishable key with
     supabaseUrl: 'https://demo-proj.supabase.co',
     supabasePublishableKey: 'sb_publishable_abcdefghijklmnopqrstuvwxyz1234',
     siteUrl: 'https://bivrest-tracker.vercel.app',
+    turnstileSiteKey: '0x4AAAAAAA_demo_site_key_12345',
   });
 
   const preflight = invokeConfig(validHandler, 'OPTIONS');
@@ -87,11 +89,13 @@ test('Public config endpoint exposes only valid HTTPS URL + publishable key with
   const secretKeyHandler = createConfigHandler({
     VITE_SUPABASE_URL: 'https://demo-proj.supabase.co',
     VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_secret_never_leak_this_key',
+    VITE_TURNSTILE_SITE_KEY: 'bad',
   });
   const secretAttempt = invokeConfig(secretKeyHandler, 'GET');
   assert.equal(secretAttempt.status, 200);
   assert.equal(secretAttempt.data.configured, false);
   assert.equal(secretAttempt.data.supabasePublishableKey, null);
+  assert.equal(secretAttempt.data.turnstileSiteKey, null);
 });
 
 test('Web auth entry & Android deep-link helpers place tokens strictly in hash fragment and validate inputs', () => {

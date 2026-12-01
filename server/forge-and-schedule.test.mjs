@@ -200,7 +200,8 @@ test('vercel.json is valid JSON and enforces Content-Security-Policy', () => {
   assert.ok(rootRule);
   const cspHeader = rootRule.headers.find((h) => h.key === 'Content-Security-Policy');
   assert.ok(cspHeader);
-  assert.match(cspHeader.value, /script-src 'self'/);
+  assert.match(cspHeader.value, /script-src 'self' https:\/\/challenges\.cloudflare\.com/);
+  assert.match(cspHeader.value, /frame-src 'self' https:\/\/challenges\.cloudflare\.com/);
   assert.match(cspHeader.value, /frame-ancestors 'none'/);
 });
 

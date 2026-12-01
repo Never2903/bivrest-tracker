@@ -36,6 +36,10 @@ export function isValidAuthState(raw: unknown): raw is string {
   return typeof raw === 'string' && /^[a-zA-Z0-9_-]{8,128}$/.test(raw);
 }
 
+export function isValidTurnstileSiteKey(raw: unknown): raw is string {
+  return typeof raw === 'string' && /^[A-Za-z0-9_-]{10,128}$/.test(raw.trim());
+}
+
 export function buildWebAuthEntryUrl(siteBaseUrl: string, state: string): string {
   const origin = normalizeSiteOrigin(siteBaseUrl);
   return `${origin}/?${APP_AUTH_QUERY_FLAG}=1&state=${encodeURIComponent(state)}`;

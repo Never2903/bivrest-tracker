@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ExternalLink, LogOut } from 'lucide-react';
+import { useApexStore } from '../../store/useApexStore';
 import {
   buildAppAuthDeepLink,
   cloudSignIn,
@@ -9,6 +10,7 @@ import {
   useCloudStatus,
 } from '../../sync/cloud';
 import { Dialog } from '../ui/Dialog';
+import { TurnstileWidget } from '../ui/TurnstileWidget';
 
 interface WebAuthHandoffModalProps {
   authState: string;
@@ -16,12 +18,16 @@ interface WebAuthHandoffModalProps {
 }
 
 export function WebAuthHandoffModal({ authState, onClose }: WebAuthHandoffModalProps) {
-  const { phase, scope, email } = useCloudStatus();
+  const { phase, scope, email, turnstileSiteKey } = useCloudStatus();
+  const theme = useApexStore((state) => state.theme);
+  const turnstileTheme = theme === 'light' ? 'light' : theme === 'system' ? 'auto' : 'dark';
   const signedIn = scope !== 'device';
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   const [notice, setNotice] = useState('');
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const [handoffUrl, setHandoffUrl] = useState<string | null>(null);
   const [handoffError, setHandoffError] = useState('');
   const [handoffAttempted, setHandoffAttempted] = useState(false);
@@ -59,8 +65,18 @@ export function WebAuthHandoffModal({ authState, onClose }: WebAuthHandoffModalP
     };
   }, [authState, signedIn]);
 
+  function resetCaptcha() {
+    setCaptchaToken(null);
+    setCaptchaResetKey((key) => key + 1);
+  }
+
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (turnstileSiteKey && !captchaToken) {
+      setFailure('Подтвердите, что вы не робот, и попробуйте снова.');
+      return;
+    }
+
     const form = event.currentTarget;
     const values = new FormData(form);
     const mail = String(values.get('email') ?? '').trim();
@@ -70,9 +86,11 @@ export function WebAuthHandoffModal({ authState, onClose }: WebAuthHandoffModalP
     setBusy(true);
     setFailure('');
     setNotice('');
+    let authAttempted = false;
     try {
       if (authMode === 'signin') {
-        const error = await cloudSignIn(mail, password);
+        authAttempted = true;
+        const error = await cloudSignIn(mail, password, captchaToken ?? undefined);
         if (error) setFailure(error);
         else form.reset();
         return;
@@ -82,7 +100,8 @@ export function WebAuthHandoffModal({ authState, onClose }: WebAuthHandoffModalP
         setFailure('Пароли не совпадают.');
         return;
       }
-      const res = await cloudSignUp(mail, password);
+      authAttempted = true;
+      const res = await cloudSignUp(mail, password, captchaToken ?? undefined);
       if (!res.ok) {
         setFailure(res.error);
         return;
@@ -95,6 +114,9 @@ export function WebAuthHandoffModal({ authState, onClose }: WebAuthHandoffModalP
       }
     } finally {
       setBusy(false);
+      if (turnstileSiteKey && authAttempted) {
+        resetCaptcha();
+      }
     }
   }
 
@@ -175,14 +197,24 @@ export function WebAuthHandoffModal({ authState, onClose }: WebAuthHandoffModalP
               <button
                 type="button"
                 aria-pressed={authMode === 'signin'}
-                onClick={() => { setAuthMode('signin'); setFailure(''); setNotice(''); }}
+                onClick={() => {
+                  setAuthMode('signin');
+                  setFailure('');
+                  setNotice('');
+                  if (turnstileSiteKey) resetCaptcha();
+                }}
               >
                 Вход
               </button>
               <button
                 type="button"
                 aria-pressed={authMode === 'signup'}
-                onClick={() => { setAuthMode('signup'); setFailure(''); setNotice(''); }}
+                onClick={() => {
+                  setAuthMode('signup');
+                  setFailure('');
+                  setNotice('');
+                  if (turnstileSiteKey) resetCaptcha();
+                }}
               >
                 Регистрация
               </button>
@@ -212,6 +244,15 @@ export function WebAuthHandoffModal({ authState, onClose }: WebAuthHandoffModalP
                   Повторите пароль
                   <input className="control" name="confirmPassword" type="password" minLength={8} autoComplete="new-password" required />
                 </label>
+              )}
+              {turnstileSiteKey && (
+                <TurnstileWidget
+                  siteKey={turnstileSiteKey}
+                  theme={turnstileTheme}
+                  resetKey={captchaResetKey}
+                  onToken={setCaptchaToken}
+                  onError={(msg) => setFailure(msg)}
+                />
               )}
               <button type="submit" className="action action-primary justify-self-start" disabled={busy}>
                 {busy ? 'Отправляем…' : authMode === 'signin' ? 'Войти' : 'Создать аккаунт'}

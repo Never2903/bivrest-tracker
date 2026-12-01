@@ -15,45 +15,74 @@ import {
   DEFAULT_PUBLIC_SITE_URL,
   isValidPublishableKey,
   isValidSupabaseUrl,
+  isValidTurnstileSiteKey,
   normalizeSiteOrigin,
   parseAppAuthDeepLink,
 } from './webAuth';
 
 type Phase = 'disabled' | 'checking' | 'signedOut' | 'loading' | 'setup' | 'syncing' | 'synced' | 'pending' | 'offline' | 'error' | 'conflict';
-type CloudStatus = { phase: Phase; scope: string; email?: string; canEdit: boolean; message?: string; recoveryMode?: boolean };
+type CloudStatus = {
+  phase: Phase;
+  scope: string;
+  email?: string;
+  canEdit: boolean;
+  message?: string;
+  recoveryMode?: boolean;
+  turnstileSiteKey?: string;
+};
 
 const RUNTIME_CONFIG_KEY = 'crown-cloud-runtime-config-v1';
 const PENDING_AUTH_KEY = 'crown-app-auth-pending-v1';
 
 const buildUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
 const buildKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
+const rawBuildTurnstileKey = (import.meta.env.VITE_TURNSTILE_SITE_KEY ?? '').trim();
+const buildTurnstileKey = isValidTurnstileSiteKey(rawBuildTurnstileKey) ? rawBuildTurnstileKey : undefined;
 const redirectOrigin = (import.meta.env.VITE_APP_PUBLIC_URL ?? '').trim().replace(/\/+$/, '');
 const buildConfigured = isValidSupabaseUrl(buildUrl) && isValidPublishableKey(buildKey);
 
-function readCachedRuntimeConfig(): { supabaseUrl: string; supabaseKey: string } | null {
+function readCachedRuntimeConfig(): { supabaseUrl: string; supabaseKey: string; turnstileSiteKey?: string } | null {
   try {
     const raw = localStorage.getItem(RUNTIME_CONFIG_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { supabaseUrl?: unknown; supabaseKey?: unknown };
+    const parsed = JSON.parse(raw) as { supabaseUrl?: unknown; supabaseKey?: unknown; turnstileSiteKey?: unknown };
     if (isValidSupabaseUrl(parsed?.supabaseUrl) && isValidPublishableKey(parsed?.supabaseKey)) {
-      return { supabaseUrl: parsed.supabaseUrl.trim(), supabaseKey: parsed.supabaseKey.trim() };
+      const turnstileSiteKey = isValidTurnstileSiteKey(parsed?.turnstileSiteKey)
+        ? parsed.turnstileSiteKey.trim()
+        : undefined;
+      return {
+        supabaseUrl: parsed.supabaseUrl.trim(),
+        supabaseKey: parsed.supabaseKey.trim(),
+        turnstileSiteKey,
+      };
     }
   } catch { /* Ignore invalid runtime config cache. */ }
   return null;
 }
 
-function writeCachedRuntimeConfig(supabaseUrl: string, supabaseKey: string) {
+function writeCachedRuntimeConfig(supabaseUrl: string, supabaseKey: string, turnstileSiteKey?: string) {
   try {
-    localStorage.setItem(RUNTIME_CONFIG_KEY, JSON.stringify({ supabaseUrl, supabaseKey }));
+    const nextTurnstile = isValidTurnstileSiteKey(turnstileSiteKey)
+      ? turnstileSiteKey.trim()
+      : activeTurnstileSiteKey;
+    localStorage.setItem(
+      RUNTIME_CONFIG_KEY,
+      JSON.stringify({
+        supabaseUrl,
+        supabaseKey,
+        ...(nextTurnstile ? { turnstileSiteKey: nextTurnstile } : {}),
+      }),
+    );
   } catch { /* Ignore storage quota issues. */ }
 }
 
 const initialRuntimeConfig = buildConfigured
-  ? { supabaseUrl: buildUrl!, supabaseKey: buildKey! }
+  ? { supabaseUrl: buildUrl!, supabaseKey: buildKey!, turnstileSiteKey: buildTurnstileKey }
   : readCachedRuntimeConfig();
 
 let activeUrl: string | undefined = initialRuntimeConfig?.supabaseUrl;
 let activePublicKey: string | undefined = initialRuntimeConfig?.supabaseKey;
+let activeTurnstileSiteKey: string | undefined = buildTurnstileKey ?? initialRuntimeConfig?.turnstileSiteKey;
 const initialConfigured = Boolean(activeUrl && activePublicKey);
 
 export const useCloudStatus = create<CloudStatus>(() => ({
@@ -61,6 +90,7 @@ export const useCloudStatus = create<CloudStatus>(() => ({
   scope: 'device',
   canEdit: !initialConfigured,
   recoveryMode: false,
+  turnstileSiteKey: activeTurnstileSiteKey,
 }));
 
 export function getCloudSiteOrigin(): string {
@@ -364,6 +394,9 @@ async function ensureClientInitialized(nextUrl?: string, nextKey?: string): Prom
 export async function startCloudSync() {
   if (activeUrl && activePublicKey) {
     await ensureClientInitialized();
+    if (Capacitor.isNativePlatform() && !activeTurnstileSiteKey) {
+      void refreshCloudConfigFromSite();
+    }
     return;
   }
   if (Capacitor.isNativePlatform()) {
@@ -384,11 +417,19 @@ export async function refreshCloudConfigFromSite(): Promise<{ ok: true } | { ok:
       configured?: boolean;
       supabaseUrl?: unknown;
       supabasePublishableKey?: unknown;
+      turnstileSiteKey?: unknown;
     };
+    const nextTurnstileKey = isValidTurnstileSiteKey(data.turnstileSiteKey)
+      ? data.turnstileSiteKey.trim()
+      : undefined;
+    if (nextTurnstileKey !== activeTurnstileSiteKey) {
+      activeTurnstileSiteKey = nextTurnstileKey;
+      useCloudStatus.setState({ turnstileSiteKey: activeTurnstileSiteKey });
+    }
     if (!data.configured || !isValidSupabaseUrl(data.supabaseUrl) || !isValidPublishableKey(data.supabasePublishableKey)) {
       return { ok: false, error: 'Облачная синхронизация на сайте ещё не настроена.' };
     }
-    writeCachedRuntimeConfig(data.supabaseUrl.trim(), data.supabasePublishableKey.trim());
+    writeCachedRuntimeConfig(data.supabaseUrl.trim(), data.supabasePublishableKey.trim(), nextTurnstileKey);
     const ready = await ensureClientInitialized(data.supabaseUrl, data.supabasePublishableKey);
     if (!ready) {
       return { ok: false, error: 'Не удалось инициализировать клиент синхронизации.' };
@@ -548,11 +589,18 @@ export function initNativeAuthBridge() {
 
 export { buildAppAuthDeepLink };
 
-export async function cloudSignIn(email: string, password: string) {
+const captchaFailedMessage = 'Проверка защиты от ботов не пройдена. Пройдите проверку и попробуйте снова.';
+
+export async function cloudSignIn(email: string, password: string, captchaToken?: string) {
   if (!client) return 'Синхронизация пока не настроена.';
   try {
-    const { error } = await client.auth.signInWithPassword({ email, password });
+    const { error } = await client.auth.signInWithPassword({
+      email,
+      password,
+      options: captchaToken ? { captchaToken } : undefined,
+    });
     if (!error) return;
+    if (error.code === 'captcha_failed') return captchaFailedMessage;
     if (error.code === 'email_not_confirmed') return 'Подтвердите почту по ссылке из письма, затем войдите.';
     return error.code === 'invalid_credentials' ? 'Проверьте адрес почты и пароль.' : 'Не удалось войти. Проверьте подключение и доступ аккаунта.';
   } catch { return 'Не удалось связаться с сервером входа.'; }
@@ -561,6 +609,7 @@ export async function cloudSignIn(email: string, password: string) {
 export async function cloudSignUp(
   email: string,
   password: string,
+  captchaToken?: string,
 ): Promise<{ ok: true; needsConfirmation: boolean } | { ok: false; error: string }> {
   if (!client) return { ok: false, error: 'Синхронизация пока не настроена.' };
   if (password.length < 8) {
@@ -570,9 +619,15 @@ export async function cloudSignUp(
     const { data, error } = await client.auth.signUp({
       email,
       password,
-      options: { emailRedirectTo: getCloudSiteOrigin() },
+      options: {
+        emailRedirectTo: getCloudSiteOrigin(),
+        ...(captchaToken ? { captchaToken } : {}),
+      },
     });
     if (error) {
+      if (error.code === 'captcha_failed') {
+        return { ok: false, error: captchaFailedMessage };
+      }
       if (error.code === 'user_already_exists' || error.code === 'email_exists') {
         return { ok: false, error: 'Аккаунт с такой почтой уже существует. Попробуйте войти или сбросить пароль.' };
       }
@@ -598,13 +653,18 @@ export async function cloudSignUp(
 
 export async function cloudRequestPasswordReset(
   email: string,
+  captchaToken?: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!client) return { ok: false, error: 'Синхронизация пока не настроена.' };
   try {
     const { error } = await client.auth.resetPasswordForEmail(email, {
       redirectTo: getCloudSiteOrigin(),
+      ...(captchaToken ? { captchaToken } : {}),
     });
     if (error) {
+      if (error.code === 'captcha_failed') {
+        return { ok: false, error: captchaFailedMessage };
+      }
       if (error.code === 'over_email_send_rate_limit') {
         return { ok: false, error: 'Слишком частые запросы на сброс. Подождите пару минут.' };
       }

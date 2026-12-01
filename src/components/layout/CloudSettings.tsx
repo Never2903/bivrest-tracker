@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { ChevronDown, Cloud, ExternalLink, KeyRound, RefreshCw } from 'lucide-react';
+import { useApexStore } from '../../store/useApexStore';
 import {
   beginNativeWebSignIn,
   cloudRequestPasswordReset,
@@ -16,6 +17,7 @@ import {
   syncNow,
   useCloudStatus,
 } from '../../sync/cloud';
+import { TurnstileWidget } from '../ui/TurnstileWidget';
 
 type AuthMode = 'signin' | 'signup' | 'reset';
 
@@ -34,11 +36,15 @@ const phaseLabel = {
 };
 
 export function CloudSettings() {
-  const { phase, scope, email, message, recoveryMode } = useCloudStatus();
+  const { phase, scope, email, message, recoveryMode, turnstileSiteKey } = useCloudStatus();
+  const theme = useApexStore((state) => state.theme);
+  const turnstileTheme = theme === 'light' ? 'light' : theme === 'system' ? 'auto' : 'dark';
   const [authMode, setAuthMode] = useState<AuthMode>('signin');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   const [notice, setNotice] = useState('');
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const [choice, setChoice] = useState<'device' | 'cloud' | null>(null);
   const signedIn = scope !== 'device';
   const isNative = Capacitor.isNativePlatform();
@@ -70,8 +76,18 @@ export function CloudSettings() {
     }
   }
 
+  function resetCaptcha() {
+    setCaptchaToken(null);
+    setCaptchaResetKey((key) => key + 1);
+  }
+
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (turnstileSiteKey && !captchaToken) {
+      setFailure('Подтвердите, что вы не робот, и попробуйте снова.');
+      return;
+    }
+
     const form = event.currentTarget;
     const values = new FormData(form);
     const mail = String(values.get('email') ?? '').trim();
@@ -81,9 +97,11 @@ export function CloudSettings() {
     setBusy(true);
     setFailure('');
     setNotice('');
+    let authAttempted = false;
     try {
       if (authMode === 'signin') {
-        const error = await cloudSignIn(mail, password);
+        authAttempted = true;
+        const error = await cloudSignIn(mail, password, captchaToken ?? undefined);
         if (error) setFailure(error);
         else form.reset();
         return;
@@ -94,7 +112,8 @@ export function CloudSettings() {
           setFailure('Пароли не совпадают.');
           return;
         }
-        const res = await cloudSignUp(mail, password);
+        authAttempted = true;
+        const res = await cloudSignUp(mail, password, captchaToken ?? undefined);
         if (!res.ok) {
           setFailure(res.error);
           return;
@@ -108,7 +127,8 @@ export function CloudSettings() {
         return;
       }
 
-      const resetRes = await cloudRequestPasswordReset(mail);
+      authAttempted = true;
+      const resetRes = await cloudRequestPasswordReset(mail, captchaToken ?? undefined);
       if (!resetRes.ok) {
         setFailure(resetRes.error);
         return;
@@ -117,6 +137,9 @@ export function CloudSettings() {
       setNotice('Если этот email зарегистрирован, мы отправили письмо со ссылкой для смены пароля.');
     } finally {
       setBusy(false);
+      if (turnstileSiteKey && authAttempted) {
+        resetCaptcha();
+      }
     }
   }
 
@@ -163,6 +186,9 @@ export function CloudSettings() {
     setAuthMode(next);
     setFailure('');
     setNotice('');
+    if (turnstileSiteKey) {
+      resetCaptcha();
+    }
   }
 
   const shouldOpen = Boolean(
@@ -280,6 +306,15 @@ export function CloudSettings() {
                   Повторите пароль
                   <input className="control" name="confirmPassword" type="password" minLength={8} autoComplete="new-password" required />
                 </label>
+              )}
+              {turnstileSiteKey && (
+                <TurnstileWidget
+                  siteKey={turnstileSiteKey}
+                  theme={turnstileTheme}
+                  resetKey={captchaResetKey}
+                  onToken={setCaptchaToken}
+                  onError={(msg) => setFailure(msg)}
+                />
               )}
               <button type="submit" className="action action-primary justify-self-start" disabled={busy}>
                 {busy

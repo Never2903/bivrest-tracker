@@ -1,4 +1,4 @@
-import { isValidPublishableKey, isValidSupabaseUrl, normalizeSiteOrigin } from '../src/sync/webAuth.ts';
+import { isValidPublishableKey, isValidSupabaseUrl, isValidTurnstileSiteKey, normalizeSiteOrigin } from '../src/sync/webAuth.ts';
 
 function setCorsHeaders(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -30,11 +30,13 @@ export function createConfigHandler(env = process.env) {
 
     const rawUrl = (env.VITE_SUPABASE_URL || env.SUPABASE_URL || '').trim();
     const rawKey = (env.VITE_SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_PUBLISHABLE_KEY || '').trim();
+    const rawTurnstileKey = (env.VITE_TURNSTILE_SITE_KEY || env.TURNSTILE_SITE_KEY || '').trim();
     const siteUrl = normalizeSiteOrigin(env.VITE_APP_PUBLIC_URL || 'https://bivrest-tracker.vercel.app');
 
     const validUrl = isValidSupabaseUrl(rawUrl);
     const validKey = isValidPublishableKey(rawKey) && rawKey.length >= 20 && !/\s/.test(rawKey);
     const configured = validUrl && validKey;
+    const turnstileSiteKey = isValidTurnstileSiteKey(rawTurnstileKey) ? rawTurnstileKey : null;
 
     if (configured) {
       sendJson(res, 200, {
@@ -42,6 +44,7 @@ export function createConfigHandler(env = process.env) {
         supabaseUrl: rawUrl,
         supabasePublishableKey: rawKey,
         siteUrl,
+        turnstileSiteKey,
       });
       return;
     }
@@ -51,6 +54,7 @@ export function createConfigHandler(env = process.env) {
       supabaseUrl: null,
       supabasePublishableKey: null,
       siteUrl,
+      turnstileSiteKey,
     });
   };
 }
