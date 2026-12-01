@@ -1,17 +1,73 @@
+import { App as CapApp } from '@capacitor/app';
+import { Browser } from '@capacitor/browser';
+import { Capacitor } from '@capacitor/core';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { create } from 'zustand';
 import { createEmptyWorkspace, normalizeWorkspace, STORAGE_KEY, type WorkspaceData } from '../store/persistence';
 import { useApexStore } from '../store/useApexStore';
 import { setHabitSessionScope } from '../utils/habitSession';
 import { readSnapshot, snapshotOf, syncDecision, type RemoteWorkspace, type Snapshot, type WorkspaceCopy } from './snapshot';
+import {
+  APP_AUTH_HOST,
+  APP_AUTH_SCHEME,
+  buildAppAuthDeepLink,
+  buildWebAuthEntryUrl,
+  DEFAULT_PUBLIC_SITE_URL,
+  isValidPublishableKey,
+  isValidSupabaseUrl,
+  normalizeSiteOrigin,
+  parseAppAuthDeepLink,
+} from './webAuth';
 
 type Phase = 'disabled' | 'checking' | 'signedOut' | 'loading' | 'setup' | 'syncing' | 'synced' | 'pending' | 'offline' | 'error' | 'conflict';
 type CloudStatus = { phase: Phase; scope: string; email?: string; canEdit: boolean; message?: string; recoveryMode?: boolean };
-const url = import.meta.env.VITE_SUPABASE_URL?.trim();
-const publicKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
+
+const RUNTIME_CONFIG_KEY = 'crown-cloud-runtime-config-v1';
+const PENDING_AUTH_KEY = 'crown-app-auth-pending-v1';
+
+const buildUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
+const buildKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
 const redirectOrigin = (import.meta.env.VITE_APP_PUBLIC_URL ?? '').trim().replace(/\/+$/, '');
-const configured = Boolean(url && publicKey?.startsWith('sb_publishable_'));
-export const useCloudStatus = create<CloudStatus>(() => ({ phase: configured ? 'checking' : 'disabled', scope: 'device', canEdit: !configured, recoveryMode: false }));
+const buildConfigured = isValidSupabaseUrl(buildUrl) && isValidPublishableKey(buildKey);
+
+function readCachedRuntimeConfig(): { supabaseUrl: string; supabaseKey: string } | null {
+  try {
+    const raw = localStorage.getItem(RUNTIME_CONFIG_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { supabaseUrl?: unknown; supabaseKey?: unknown };
+    if (isValidSupabaseUrl(parsed?.supabaseUrl) && isValidPublishableKey(parsed?.supabaseKey)) {
+      return { supabaseUrl: parsed.supabaseUrl.trim(), supabaseKey: parsed.supabaseKey.trim() };
+    }
+  } catch { /* Ignore invalid runtime config cache. */ }
+  return null;
+}
+
+function writeCachedRuntimeConfig(supabaseUrl: string, supabaseKey: string) {
+  try {
+    localStorage.setItem(RUNTIME_CONFIG_KEY, JSON.stringify({ supabaseUrl, supabaseKey }));
+  } catch { /* Ignore storage quota issues. */ }
+}
+
+const initialRuntimeConfig = buildConfigured
+  ? { supabaseUrl: buildUrl!, supabaseKey: buildKey! }
+  : readCachedRuntimeConfig();
+
+let activeUrl: string | undefined = initialRuntimeConfig?.supabaseUrl;
+let activePublicKey: string | undefined = initialRuntimeConfig?.supabaseKey;
+const initialConfigured = Boolean(activeUrl && activePublicKey);
+
+export const useCloudStatus = create<CloudStatus>(() => ({
+  phase: initialConfigured ? 'checking' : 'disabled',
+  scope: 'device',
+  canEdit: !initialConfigured,
+  recoveryMode: false,
+}));
+
+export function getCloudSiteOrigin(): string {
+  if (redirectOrigin) return normalizeSiteOrigin(redirectOrigin);
+  if (Capacitor.isNativePlatform()) return DEFAULT_PUBLIC_SITE_URL;
+  return typeof window !== 'undefined' ? window.location.origin : DEFAULT_PUBLIC_SITE_URL;
+}
 
 type Draft = { key: string; serialized: string; copy: WorkspaceCopy; savedAt: number };
 type Account = {
@@ -33,7 +89,9 @@ const intervalMs = 15_000;
 const deviceStorage = useApexStore.persist.getOptions().storage;
 const quietStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 let client: SupabaseClient | undefined;
-let started = false;
+let listenersAttached = false;
+let authBridgeInitialized = false;
+const handledAuthUrls = new Set<string>();
 let current: Account | undefined;
 let guest: WorkspaceData | undefined;
 
@@ -222,7 +280,7 @@ function onSession(session: Session | null) {
     return;
   }
   if (!current) guest = selectDeviceWorkspace();
-  const scope = `crown-cloud:${new URL(url!).host}:${session.user.id}`;
+  const scope = `crown-cloud:${new URL(activeUrl!).host}:${session.user.id}`;
   current = {
     scope, userId: session.user.id, email: session.user.email,
     draftKey: `${scope}:draft:${crypto.randomUUID()}`, ...loadLocal(scope),
@@ -238,23 +296,9 @@ function onSession(session: Session | null) {
 
 const selectDeviceWorkspace = () => snapshotOf(useApexStore.getState()).data;
 
-export async function startCloudSync() {
-  if (!configured || started) return;
-  started = true;
-  try {
-    const { createClient } = await import('@supabase/supabase-js');
-    client = createClient(url!, publicKey!, { auth: { detectSessionInUrl: true, flowType: 'pkce' } });
-  } catch {
-    useCloudStatus.setState({ phase: 'disabled', canEdit: true, message: 'Проверьте адрес проекта Supabase.' });
-    return;
-  }
-  client.auth.onAuthStateChange((event, session) => {
-    if (event === 'PASSWORD_RECOVERY') {
-      useCloudStatus.setState({ recoveryMode: true });
-      useApexStore.getState().setSettingsOpen(true);
-    }
-    onSession(session);
-  });
+function attachCloudListeners() {
+  if (listenersAttached) return;
+  listenersAttached = true;
   useApexStore.subscribe((next, previous) => {
     const account = current;
     if (!account?.copy || account.applying) return;
@@ -278,6 +322,232 @@ export async function startCloudSync() {
   });
 }
 
+async function ensureClientInitialized(nextUrl?: string, nextKey?: string): Promise<boolean> {
+  if (isValidSupabaseUrl(nextUrl) && isValidPublishableKey(nextKey)) {
+    const cleanUrl = nextUrl.trim();
+    const cleanKey = nextKey.trim();
+    if (cleanUrl !== activeUrl || cleanKey !== activePublicKey) {
+      activeUrl = cleanUrl;
+      activePublicKey = cleanKey;
+      writeCachedRuntimeConfig(cleanUrl, cleanKey);
+    }
+  }
+
+  if (!activeUrl || !activePublicKey) return false;
+  attachCloudListeners();
+  if (client) return true;
+
+  try {
+    const { createClient } = await import('@supabase/supabase-js');
+    client = createClient(activeUrl, activePublicKey, {
+      auth: {
+        detectSessionInUrl: !Capacitor.isNativePlatform(),
+        flowType: 'pkce',
+      },
+    });
+  } catch {
+    useCloudStatus.setState({ phase: 'disabled', canEdit: true, message: 'Проверьте адрес проекта Supabase.' });
+    return false;
+  }
+
+  client.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      useCloudStatus.setState({ recoveryMode: true });
+      useApexStore.getState().setSettingsOpen(true);
+    }
+    onSession(session);
+  });
+
+  return true;
+}
+
+export async function startCloudSync() {
+  if (activeUrl && activePublicKey) {
+    await ensureClientInitialized();
+    return;
+  }
+  if (Capacitor.isNativePlatform()) {
+    void refreshCloudConfigFromSite();
+  }
+}
+
+export async function refreshCloudConfigFromSite(): Promise<{ ok: true } | { ok: false; error: string }> {
+  const endpoint = `${getCloudSiteOrigin()}/api/config`;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 7_000);
+  try {
+    const response = await fetch(endpoint, { signal: controller.signal });
+    if (!response.ok) {
+      return { ok: false, error: 'Сайт временно не ответил на запрос настроек облака.' };
+    }
+    const data = (await response.json()) as {
+      configured?: boolean;
+      supabaseUrl?: unknown;
+      supabasePublishableKey?: unknown;
+    };
+    if (!data.configured || !isValidSupabaseUrl(data.supabaseUrl) || !isValidPublishableKey(data.supabasePublishableKey)) {
+      return { ok: false, error: 'Облачная синхронизация на сайте ещё не настроена.' };
+    }
+    writeCachedRuntimeConfig(data.supabaseUrl.trim(), data.supabasePublishableKey.trim());
+    const ready = await ensureClientInitialized(data.supabaseUrl, data.supabasePublishableKey);
+    if (!ready) {
+      return { ok: false, error: 'Не удалось инициализировать клиент синхронизации.' };
+    }
+    if (useCloudStatus.getState().phase === 'disabled') {
+      useCloudStatus.setState({ phase: 'signedOut', scope: 'device', canEdit: true, message: undefined });
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Не удалось подключиться к сайту. Проверьте интернет.' };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function getCloudSessionForAppHandoff(): Promise<
+  | {
+      ok: true;
+      accessToken: string;
+      refreshToken: string;
+      email?: string;
+      supabaseUrl: string;
+      supabaseKey: string;
+    }
+  | { ok: false; error: string }
+> {
+  if (!client || !activeUrl || !activePublicKey) {
+    return { ok: false, error: 'Облачная синхронизация не подключена.' };
+  }
+  try {
+    const { data, error } = await client.auth.getSession();
+    let session = data.session;
+    if (error || !session) {
+      return { ok: false, error: 'Сначала войдите в аккаунт на сайте.' };
+    }
+    if (session.expires_at && session.expires_at * 1000 - Date.now() < 120_000) {
+      const refreshed = await client.auth.refreshSession();
+      if (!refreshed.error && refreshed.data.session) {
+        session = refreshed.data.session;
+      }
+    }
+    return {
+      ok: true,
+      accessToken: session.access_token,
+      refreshToken: session.refresh_token,
+      email: session.user.email,
+      supabaseUrl: activeUrl,
+      supabaseKey: activePublicKey,
+    };
+  } catch {
+    return { ok: false, error: 'Не удалось получить текущую сессию.' };
+  }
+}
+
+export async function beginNativeWebSignIn(): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const state = crypto.randomUUID();
+    try {
+      localStorage.setItem(PENDING_AUTH_KEY, JSON.stringify({ state, expiresAt: Date.now() + 15 * 60 * 1000 }));
+    } catch { /* Fallback handled if storage disabled. */ }
+    const entryUrl = buildWebAuthEntryUrl(getCloudSiteOrigin(), state);
+    if (Capacitor.isNativePlatform()) {
+      await Browser.open({ url: entryUrl });
+    } else {
+      window.open(entryUrl, '_blank', 'noopener,noreferrer');
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Не удалось открыть браузер для входа через сайт.' };
+  }
+}
+
+function consumePendingAuthState(expectedState: string): boolean {
+  try {
+    const raw = localStorage.getItem(PENDING_AUTH_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { state?: unknown; expiresAt?: unknown };
+    const matches = typeof parsed.state === 'string' && parsed.state === expectedState;
+    const valid = typeof parsed.expiresAt === 'number' && Date.now() <= parsed.expiresAt;
+    if (matches || !valid) {
+      localStorage.removeItem(PENDING_AUTH_KEY);
+    }
+    return matches && valid;
+  } catch {
+    return false;
+  }
+}
+
+export async function completeNativeWebSignIn(
+  rawUrl: string,
+): Promise<{ ok: true; email?: string } | { ok: false; error: string }> {
+  const payload = parseAppAuthDeepLink(rawUrl);
+  if (!payload) {
+    return { ok: false, error: 'Некорректная ссылка входа из браузера.' };
+  }
+  if (!consumePendingAuthState(payload.state)) {
+    return { ok: false, error: 'Запрос на вход устарел или уже использован. Нажмите «Войти через сайт» заново.' };
+  }
+
+  let ready = false;
+  if (payload.supabaseUrl && payload.supabaseKey) {
+    ready = await ensureClientInitialized(payload.supabaseUrl, payload.supabaseKey);
+  } else {
+    ready = await ensureClientInitialized();
+    if (!ready) {
+      await refreshCloudConfigFromSite();
+      ready = Boolean(client);
+    }
+  }
+
+  if (!ready || !client) {
+    return { ok: false, error: 'Не удалось подключить настройки облака.' };
+  }
+
+  try {
+    const { data, error } = await client.auth.setSession({
+      access_token: payload.accessToken,
+      refresh_token: payload.refreshToken,
+    });
+    void Browser.close().catch(() => {});
+    if (error || !data.session) {
+      return { ok: false, error: 'Не удалось применить сессию с сайта. Попробуйте войти снова.' };
+    }
+    if (useCloudStatus.getState().phase === 'disabled') {
+      useCloudStatus.setState({ phase: 'loading', scope: 'device', canEdit: true, message: undefined });
+    }
+    return { ok: true, email: data.session.user.email };
+  } catch {
+    return { ok: false, error: 'Ошибка при завершении входа через сайт.' };
+  }
+}
+
+export function initNativeAuthBridge() {
+  if (!Capacitor.isNativePlatform() || authBridgeInitialized) return;
+  authBridgeInitialized = true;
+
+  const prefix = `${APP_AUTH_SCHEME}://${APP_AUTH_HOST}`;
+  const handleUrl = async (url?: string | null) => {
+    if (!url || !url.startsWith(prefix) || handledAuthUrls.has(url)) return;
+    handledAuthUrls.add(url);
+    const result = await completeNativeWebSignIn(url);
+    if (result.ok) {
+      useApexStore.getState().showNotice('Вход через сайт выполнен! Синхронизируем данные…');
+    } else {
+      useApexStore.getState().showNotice(result.error);
+    }
+  };
+
+  void CapApp.getLaunchUrl().then((res) => {
+    void handleUrl(res?.url);
+  }).catch(() => {});
+
+  void CapApp.addListener('appUrlOpen', ({ url }) => {
+    void handleUrl(url);
+  });
+}
+
+export { buildAppAuthDeepLink };
+
 export async function cloudSignIn(email: string, password: string) {
   if (!client) return 'Синхронизация пока не настроена.';
   try {
@@ -300,7 +570,7 @@ export async function cloudSignUp(
     const { data, error } = await client.auth.signUp({
       email,
       password,
-      options: { emailRedirectTo: redirectOrigin || window.location.origin },
+      options: { emailRedirectTo: getCloudSiteOrigin() },
     });
     if (error) {
       if (error.code === 'user_already_exists' || error.code === 'email_exists') {
@@ -332,7 +602,7 @@ export async function cloudRequestPasswordReset(
   if (!client) return { ok: false, error: 'Синхронизация пока не настроена.' };
   try {
     const { error } = await client.auth.resetPasswordForEmail(email, {
-      redirectTo: redirectOrigin || window.location.origin,
+      redirectTo: getCloudSiteOrigin(),
     });
     if (error) {
       if (error.code === 'over_email_send_rate_limit') {

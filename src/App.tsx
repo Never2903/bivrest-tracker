@@ -1,11 +1,13 @@
-import React, { lazy, Suspense, useEffect, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { domAnimation, LazyMotion, m, MotionConfig } from 'framer-motion';
 import { CommandCenter } from './components/dashboard/CommandCenter';
 import { CrownHeader } from './components/layout/CrownHeader';
 import { NAV_ITEMS } from './components/layout/navigation';
 import { Notice } from './components/ui/Notice';
 import { useApexStore } from './store/useApexStore';
-import { useCloudStatus } from './sync/cloud';
+import { initNativeAuthBridge, useCloudStatus } from './sync/cloud';
+import { parseWebAuthRequest } from './sync/webAuth';
 import type { ScreenId } from './types/apex';
 import { initNativePlatform, syncScheduledNotifications, useNotificationStore } from './utils/notifications';
 import { applyPwaUpdate, dismissPwaUpdate, usePwaUpdate } from './utils/pwa';
@@ -21,10 +23,12 @@ const SettingsModal = lazy(() => import('./components/layout/SettingsModal').the
 const FocusTimerOverlay = lazy(() => import('./components/timeline/FocusTimerOverlay').then(({ FocusTimerOverlay }) => ({ default: FocusTimerOverlay })));
 const AssistantDialog = lazy(() => import('./components/layout/AssistantDialog').then(({ AssistantDialog }) => ({ default: AssistantDialog })));
 const CrownGuideModal = lazy(() => import('./components/layout/CrownGuideModal').then(({ CrownGuideModal }) => ({ default: CrownGuideModal })));
+const WebAuthHandoffModal = lazy(() => import('./components/layout/WebAuthHandoffModal').then(({ WebAuthHandoffModal }) => ({ default: WebAuthHandoffModal })));
 
 export const App: React.FC = () => {
   const activeScreen = useApexStore((s) => s.activeScreen);
   const setActiveScreen = useApexStore((s) => s.setActiveScreen);
+  const hiddenNavScreens = useApexStore((s) => s.hiddenNavScreens);
   const isCommandPaletteOpen = useApexStore((s) => s.isCommandPaletteOpen);
   const setCommandPaletteOpen = useApexStore((s) => s.setCommandPaletteOpen);
   const isSettingsOpen = useApexStore((s) => s.isSettingsOpen);
@@ -49,7 +53,21 @@ export const App: React.FC = () => {
       return false;
     }
   });
+  const [webAuthState, setWebAuthState] = useState<string | null>(() => {
+    if (Capacitor.isNativePlatform()) return null;
+    return parseWebAuthRequest(window.location.search)?.state ?? null;
+  });
   useTheme(theme);
+
+  const closeWebAuthHandoff = useCallback(() => {
+    setWebAuthState(null);
+    try {
+      const currentUrl = new URL(window.location.href);
+      currentUrl.searchParams.delete('app_auth');
+      currentUrl.searchParams.delete('state');
+      window.history.replaceState({}, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
+    } catch { /* Ignore history errors in restricted contexts. */ }
+  }, []);
 
   useEffect(() => {
     if (isCommandPaletteOpen) setPaletteMounted(true);
@@ -57,6 +75,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     initNativePlatform(setActiveScreen);
+    initNativeAuthBridge();
   }, [setActiveScreen]);
 
   useEffect(() => {
@@ -109,12 +128,14 @@ export const App: React.FC = () => {
       if (isEditing || e.metaKey || e.ctrlKey || e.altKey) return;
 
       const screen = NAV_ITEMS.find((item) => item.shortcut === e.key);
-      if (screen) setActiveScreen(screen.id);
+      if (screen && (screen.id === 'dashboard' || !hiddenNavScreens.includes(screen.id))) {
+        setActiveScreen(screen.id);
+      }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isCommandPaletteOpen, setCommandPaletteOpen, setActiveScreen]);
+  }, [hiddenNavScreens, isCommandPaletteOpen, setCommandPaletteOpen, setActiveScreen]);
 
   function navigate(screen: ScreenId) {
     if (screen === activeScreen && (screen === 'skills' || screen === 'dashboard')) {
@@ -196,6 +217,7 @@ export const App: React.FC = () => {
           {(hasActiveFocusTask || hasActiveRestSession || (canEdit && hasPendingFocusSession)) && <FocusTimerOverlay />}
           {isAssistantOpen && <AssistantDialog />}
           {isGuideOpen && <CrownGuideModal />}
+          {webAuthState && <WebAuthHandoffModal authState={webAuthState} onClose={closeWebAuthHandoff} />}
         </Suspense>
         <Notice />
       </LazyMotion>

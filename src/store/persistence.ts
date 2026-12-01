@@ -1,13 +1,20 @@
 import { createEmptySkills, createEnglishSkill, DEFAULT_SPHERES, ENGLISH_SPHERE } from '../data/defaults.ts';
 import { createB2BForgePlan, createForgeTechnicalSkills } from '../data/nidavellir.ts';
 import { CROWN_BRANCH_LIMIT, CROWN_WORLD_TEMPLATES, findCrownTemplate, getActiveCrownWorldTemplates, type CrownLayout } from '../data/crownTree.ts';
-import type { DailyCheckIn, DailyReflection, ForgePlan, ForgePlaybookItem, ForgePlaybookSection, ForgeResource, ForgeStage, ForgeStep, ForgeTrackId, Habit, HabitChain, HabitPlan, HabitWindow, LifeSphere, Skill, SlipEntry, TaskBlock, Theme, UrgeEntry, UserProfile, WeeklyReviewData } from '../types/apex.ts';
+import type { DailyCheckIn, DailyReflection, ForgePlan, ForgePlaybookItem, ForgePlaybookSection, ForgeResource, ForgeStage, ForgeStep, ForgeTrackId, Habit, HabitChain, HabitPlan, HabitWindow, LifeSphere, ScreenId, Skill, SlipEntry, TaskBlock, Theme, UrgeEntry, UserProfile, WeeklyReviewData } from '../types/apex.ts';
 import { ALL_DAYS, enforcePriorityCap, getTaskPlacement, habitPlanError, isDay, isEffort, MAX_ACTIVE_HABITS } from '../utils/behavior.ts';
 import { isSafeHttpUrl } from '../utils/forge.ts';
 import { MAX_ACTIVE_CHAINS } from '../utils/fetters.ts';
 
 export const STORAGE_KEY = 'apex-os-storage-v1';
 export const DATA_VERSION = 9;
+
+export const HIDEABLE_NAV_SCREENS: readonly ScreenId[] = ['habits', 'skills', 'forge', 'timeline', 'review'];
+
+export function normalizeHiddenNavScreens(raw: unknown): ScreenId[] {
+  if (!Array.isArray(raw)) return [];
+  return HIDEABLE_NAV_SCREENS.filter((id) => raw.includes(id));
+}
 
 export interface WorkspaceData {
   spheres: LifeSphere[];
@@ -23,6 +30,7 @@ export interface WorkspaceData {
   weeklyReviews: Record<string, WeeklyReviewData>;
   reflections: Record<string, DailyReflection>;
   pinnedActivityId: LifeSphere['id'] | null;
+  hiddenNavScreens: ScreenId[];
   theme: Theme;
   isDemo: boolean;
 }
@@ -36,6 +44,7 @@ export function createEmptyWorkspace(theme: Theme = 'dark'): WorkspaceData {
     crownLayout: {},
     detachedSkillXp: {},
     pinnedActivityId: ENGLISH_SPHERE.id,
+    hiddenNavScreens: [],
     tasks: [], habits: [], chains: [], forgePlans: [createB2BForgePlan()], checkIns: [], profile: emptyProfile(), weeklyReviews: {}, reflections: {}, theme, isDemo: false,
   };
 }
@@ -364,9 +373,11 @@ export function normalizeWorkspace(raw: unknown, version: number): WorkspaceData
 
   const forgePlans = normalizeForgePlans(raw.forgePlans, spheres, skills, version);
   const pinnedActivityId = raw.pinnedActivityId === undefined ? ENGLISH_SPHERE.id : raw.pinnedActivityId;
+  const hiddenNavScreens = normalizeHiddenNavScreens(raw.hiddenNavScreens);
   return {
     spheres, skills, crownLayout, detachedSkillXp, profile, weeklyReviews, reflections,
     pinnedActivityId: spheres.find((sphere) => sphere.id === pinnedActivityId)?.id ?? null,
+    hiddenNavScreens,
     theme: raw.theme === 'light' || raw.theme === 'glass' || raw.theme === 'system' ? raw.theme : 'dark',
     isDemo: typeof raw.isDemo === 'boolean' ? raw.isDemo : version < 3 && profile.name === 'Артем Ковалев' && habits.some((habit) => habit.id === 'habit-wakeup'),
     habits: normalizedHabits,
@@ -389,6 +400,6 @@ export function normalizeWorkspace(raw: unknown, version: number): WorkspaceData
 }
 
 export function selectWorkspace(state: WorkspaceData): WorkspaceData {
-  const { spheres, skills, crownLayout, detachedSkillXp, tasks, habits, chains, forgePlans, checkIns, profile, weeklyReviews, reflections, pinnedActivityId, theme, isDemo } = state;
-  return { spheres, skills, crownLayout, detachedSkillXp, tasks, habits, chains, forgePlans, checkIns, profile, weeklyReviews, reflections, pinnedActivityId, theme, isDemo };
+  const { spheres, skills, crownLayout, detachedSkillXp, tasks, habits, chains, forgePlans, checkIns, profile, weeklyReviews, reflections, pinnedActivityId, hiddenNavScreens, theme, isDemo } = state;
+  return { spheres, skills, crownLayout, detachedSkillXp, tasks, habits, chains, forgePlans, checkIns, profile, weeklyReviews, reflections, pinnedActivityId, hiddenNavScreens, theme, isDemo };
 }

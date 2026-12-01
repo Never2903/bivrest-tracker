@@ -1,12 +1,16 @@
 import { useState, type FormEvent } from 'react';
-import { ChevronDown, Cloud, KeyRound, RefreshCw } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { ChevronDown, Cloud, ExternalLink, KeyRound, RefreshCw } from 'lucide-react';
 import {
+  beginNativeWebSignIn,
   cloudRequestPasswordReset,
   cloudSignIn,
   cloudSignOut,
   cloudSignUp,
   cloudUpdatePassword,
   dismissRecoveryMode,
+  getCloudSiteOrigin,
+  refreshCloudConfigFromSite,
   resolveCloudConflict,
   startCloudWorkspace,
   syncNow,
@@ -37,6 +41,34 @@ export function CloudSettings() {
   const [notice, setNotice] = useState('');
   const [choice, setChoice] = useState<'device' | 'cloud' | null>(null);
   const signedIn = scope !== 'device';
+  const isNative = Capacitor.isNativePlatform();
+  const siteHost = new URL(getCloudSiteOrigin()).host;
+
+  async function handleWebSignIn() {
+    setBusy(true);
+    setFailure('');
+    setNotice('');
+    try {
+      const res = await beginNativeWebSignIn();
+      if (!res.ok) setFailure(res.error);
+      else setNotice('Подтвердите вход в открывшемся браузере и нажмите «Открыть приложение Крона».');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleConnectCloud() {
+    setBusy(true);
+    setFailure('');
+    setNotice('');
+    try {
+      const res = await refreshCloudConfigFromSite();
+      if (!res.ok) setFailure(res.error);
+      else setNotice('Настройки облака загружены. Теперь можно войти прямо здесь или через сайт.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -135,6 +167,7 @@ export function CloudSettings() {
 
   const shouldOpen = Boolean(
     recoveryMode
+      || (isNative && !signedIn)
       || phase === 'setup'
       || phase === 'conflict'
       || (signedIn && (phase === 'error' || phase === 'offline')),
@@ -148,8 +181,41 @@ export function CloudSettings() {
       </summary>
       <div className="grid gap-3 py-2">
         <p className="secondary text-sm" role="status">{phaseLabel[phase]}{email ? ` · ${email}` : ''}</p>
+        {isNative && !signedIn && (phase === 'signedOut' || phase === 'disabled') && (
+          <div className="inset grid gap-2.5 p-3">
+            <p className="row-title">Вход через сайт</p>
+            <p className="secondary text-xs">
+              Откроет {siteHost} в браузере. Если вы уже вошли там, авторизация займёт один клик.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="action action-primary action-small"
+                disabled={busy}
+                onClick={() => { void handleWebSignIn(); }}
+              >
+                <ExternalLink size={14} aria-hidden="true" /> Войти через сайт
+              </button>
+              {phase === 'disabled' && (
+                <button
+                  type="button"
+                  className="action action-small"
+                  disabled={busy}
+                  onClick={() => { void handleConnectCloud(); }}
+                >
+                  <RefreshCw size={14} aria-hidden="true" /> Подключить облако
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {phase === 'disabled' && (
-          <p className="secondary text-xs">Подключите Supabase по инструкции из README. Сейчас записи сохраняются в этом браузере.</p>
+          <p className="secondary text-xs">
+            {isNative
+              ? 'Не удалось автоматически получить настройки с сайта (возможно, нет сети). Нажмите «Подключить облако» или «Войти через сайт».'
+              : 'Подключите Supabase по инструкции из README. Сейчас записи сохраняются в этом браузере.'}
+          </p>
         )}
 
         {recoveryMode && (

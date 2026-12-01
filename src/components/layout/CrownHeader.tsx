@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { BookOpen, Search, Settings2 } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
 import { useCloudStatus } from '../../sync/cloud';
@@ -28,6 +29,8 @@ export function CrownHeader({ active, onNavigate }: CrownHeaderProps) {
   const openAssistant = useApexStore((state) => state.openAssistant);
   const openGuide = useApexStore((state) => state.openGuide);
   const demo = useApexStore((state) => state.isDemo);
+  const hiddenNavScreens = useApexStore((state) => state.hiddenNavScreens);
+  const visibleNavItems = NAV_ITEMS.filter((item) => item.id === 'dashboard' || !hiddenNavScreens.includes(item.id));
   const { phase } = useCloudStatus();
   const showCloudDot = phase !== 'disabled' && phase !== 'signedOut' && phase !== 'checking';
   const settingsTitle = showCloudDot && syncHints[phase]
@@ -42,8 +45,13 @@ export function CrownHeader({ active, onNavigate }: CrownHeaderProps) {
           <Star />
           <span><strong>Крона</strong><small>Личный атлас</small></span>
         </button>
-        <nav className="atlas-nav" aria-label="Основные разделы">
-          {NAV_ITEMS.map(({ id, title, icon: Icon }) => (
+        <nav
+          className="atlas-nav"
+          aria-label="Основные разделы"
+          data-nav-count={visibleNavItems.length}
+          style={{ '--nav-count': visibleNavItems.length } as CSSProperties}
+        >
+          {visibleNavItems.map(({ id, title, icon: Icon }) => (
             <button key={id} type="button" aria-current={id === active ? 'page' : undefined} onClick={() => onNavigate(id)}>
               <Icon size={19} strokeWidth={1.65} aria-hidden="true" />
               <span>{title}</span>

@@ -1,21 +1,15 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { BookOpen, Check, ChevronDown, Download, Monitor, Plus, ShieldCheck, Upload } from 'lucide-react';
+import { BookOpen, ChevronDown, Download, Plus, ShieldCheck, Upload } from 'lucide-react';
 import { DEFAULT_B2B_PLAN_ID } from '../../data/nidavellir';
 import { useApexStore } from '../../store/useApexStore';
 import { useCloudStatus } from '../../sync/cloud';
-import type { Theme } from '../../types/apex';
 import { getTodayISO } from '../../utils/date';
 import { Dialog } from '../ui/Dialog';
 import { AVAILABLE_ICON_NAMES } from '../ui/DynamicIcon';
 import { FimbulwinterSigil } from '../ui/NorseSigils';
 import { CloudSettings } from './CloudSettings';
+import { CustomizationSettings } from './CustomizationSettings';
 import { NotificationSettings } from './NotificationSettings';
-
-const themes = [
-  { value: 'dark', label: 'Звёздная ночь', mode: 'Тёмная тема', description: 'Чернильно-синее небо и тёплое золото' },
-  { value: 'light', label: 'Северный пергамент', mode: 'Светлая тема', description: 'Слоновая кость, чернила и бронза' },
-  { value: 'glass', label: 'Полярное сияние', mode: 'Тёмная тема', description: 'Бирюза и глубокое стекло' },
-] satisfies { value: Theme; label: string; mode: string; description: string }[];
 
 export function SettingsModal() {
   const open = useApexStore((state) => state.isSettingsOpen);
@@ -26,10 +20,8 @@ export function SettingsModal() {
 function Settings({ onClose }: { onClose: () => void }) {
   const { scope, canEdit } = useCloudStatus();
   const inCloud = scope !== 'device';
-  const theme = useApexStore((state) => state.theme);
   const profileName = useApexStore((state) => state.profile.name);
   const renameProfile = useApexStore((state) => state.renameProfile);
-  const setTheme = useApexStore((state) => state.setTheme);
   const openGuide = useApexStore((state) => state.openGuide);
   const fimbulwinterPreview = useApexStore((state) => state.fimbulwinterPreview);
   const setFimbulwinterPreview = useApexStore((state) => state.setFimbulwinterPreview);
@@ -47,6 +39,7 @@ function Settings({ onClose }: { onClose: () => void }) {
   const weeklyReviews = useApexStore((state) => state.weeklyReviews);
   const chains = useApexStore((state) => state.chains);
   const forgePlans = useApexStore((state) => state.forgePlans);
+  const [activeTab, setActiveTab] = useState<'general' | 'customization'>('general');
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState<'demo' | 'clear' | 'import' | null>(null);
@@ -106,109 +99,103 @@ function Settings({ onClose }: { onClose: () => void }) {
     setConfirm(null);
   }
 
+  const currentTab = canEdit ? activeTab : 'general';
+
   return (
-    <Dialog title="Настройки" description="Синхронизация, оформление и данные." onClose={onClose}>
+    <Dialog title="Настройки" description="Синхронизация, кастомизация и данные." onClose={onClose}>
       <div className="grid gap-4">
-        <CloudSettings />
-        <NotificationSettings />
-        {canEdit && <div key={scope} className="grid gap-4">
-        <details className="disclosure quiet-border border-b pb-2">
-          <summary className="section-title"><span>Профиль</span><ChevronDown className="subtle" size={16} aria-hidden="true" /></summary>
-          <label className="field pb-2">Имя на главной<input className="control" key={profileName} defaultValue={profileName} maxLength={64} onBlur={(event) => {
-            renameProfile(event.target.value);
-            event.target.value = useApexStore.getState().profile.name;
-          }} /><small>Имя сохраняется, когда вы выходите из поля.</small></label>
-        </details>
-        <section aria-labelledby="theme-title">
-          <h3 className="section-title mb-2" id="theme-title">Оформление</h3>
-          <p className="secondary mb-3 text-xs">Тема не меняет ваши записи. Иггдрасиль остаётся ночной картой в любом оформлении.</p>
-          <div className="grid gap-2" role="group" aria-label="Тема интерфейса">
-            {themes.map(({ value, label, mode, description }) => (
-              <button type="button" key={value} aria-pressed={theme === value} onClick={() => setTheme(value)} className="theme-option flex items-center gap-3 p-2.5">
-                <span className="theme-swatch shrink-0" data-preset={value} aria-hidden="true"><span /><span /><span /></span>
-                <span className="min-w-0 flex-1">
-                  <span className="eyebrow block">{mode}</span>
-                  <span className="row-title block">{label}</span>
-                  <span className="secondary mt-0.5 block text-[11px]">{description}</span>
-                </span>
-                {theme === value && <Check className="brand-text shrink-0" size={17} aria-hidden="true" />}
+        {canEdit && (
+          <div className="segmented" role="group" aria-label="Разделы настроек">
+            <button type="button" aria-pressed={currentTab === 'general'} onClick={() => setActiveTab('general')}>Основные</button>
+            <button type="button" aria-pressed={currentTab === 'customization'} onClick={() => setActiveTab('customization')}>Кастомизация</button>
+          </div>
+        )}
+        {currentTab === 'customization' ? (
+          <CustomizationSettings />
+        ) : (
+          <>
+            <CloudSettings />
+            <NotificationSettings />
+            {canEdit && <div key={scope} className="grid gap-4">
+            <details className="disclosure quiet-border border-b pb-2">
+              <summary className="section-title"><span>Профиль</span><ChevronDown className="subtle" size={16} aria-hidden="true" /></summary>
+              <label className="field pb-2">Имя на главной<input className="control" key={profileName} defaultValue={profileName} maxLength={64} onBlur={(event) => {
+                renameProfile(event.target.value);
+                event.target.value = useApexStore.getState().profile.name;
+              }} /><small>Имя сохраняется, когда вы выходите из поля.</small></label>
+            </details>
+            <div className="inset flex flex-wrap items-center justify-between gap-3 p-3">
+              <div className="min-w-0 flex-1">
+                <p className="row-title">Кодекс Кроны</p>
+                <p className="secondary text-xs">Гайд по интерфейсу, Древу Иггдрасиль и легендам Оков Фенрира.</p>
+              </div>
+              <button
+                type="button"
+                className="action action-small"
+                onClick={() => {
+                  openGuide(0);
+                  onClose();
+                }}
+              >
+                <BookOpen size={15} aria-hidden="true" /> Открыть гайд и легенды
               </button>
-            ))}
-            <button type="button" className={`action action-small justify-self-start ${theme === 'system' ? 'action-violet' : 'action-quiet'}`} aria-pressed={theme === 'system'} onClick={() => setTheme('system')}>
-              <Monitor size={15} aria-hidden="true" /> Как в системе
-            </button>
-          </div>
-        </section>
-        <div className="inset flex flex-wrap items-center justify-between gap-3 p-3">
-          <div className="min-w-0 flex-1">
-            <p className="row-title">Кодекс Кроны</p>
-            <p className="secondary text-xs">Гайд по интерфейсу, Древу Иггдрасиль и легендам Оков Фенрира.</p>
-          </div>
-          <button
-            type="button"
-            className="action action-small"
-            onClick={() => {
-              openGuide(0);
-              onClose();
-            }}
-          >
-            <BookOpen size={15} aria-hidden="true" /> Открыть гайд и легенды
-          </button>
-        </div>
-        <div className="inset flex flex-wrap items-center justify-between gap-3 p-3">
-          <div className="min-w-0 flex-1">
-            <p className="row-title">Фимбульвинтер</p>
-            <p className="secondary text-xs">Мягкий возврат на экране «Сегодня» после 3 дней тишины.</p>
-          </div>
-          {fimbulwinterPreview ? (
-            <button type="button" className="action action-small" onClick={() => setFimbulwinterPreview(false)}>
-              Скрыть предпросмотр
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="action action-small"
-              onClick={() => {
-                setFimbulwinterPreview(true);
-                navigate('dashboard');
-                onClose();
-              }}
-            >
-              <FimbulwinterSigil size={15} /> Предпросмотр
-            </button>
-          )}
-        </div>
-        <details className="disclosure quiet-border border-t">
-          <summary className="section-title"><span>Сферы и цели</span><ChevronDown className="subtle" size={16} aria-hidden="true" /></summary>
-          <SphereSettings />
-        </details>
-        <details className="disclosure quiet-border border-t">
-          <summary className="section-title"><span>Копии и демонстрация</span><ChevronDown className="subtle" size={16} aria-hidden="true" /></summary>
-          <p className="secondary mb-3 text-xs">Копия включает личные заметки и историю. Храните её в доверенном месте.</p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className="action action-small" onClick={download}><Download size={15} aria-hidden="true" /> Сохранить копию</button>
-            <button type="button" className="action action-small" onClick={() => fileRef.current?.click()}><Upload size={15} aria-hidden="true" /> Восстановить</button>
-            <input ref={fileRef} type="file" accept="application/json,.json" onChange={(event) => { void load(event); }} hidden />
-            {!inCloud && <button type="button" className="action action-small" onClick={() => { if (hasEntries) setConfirm('demo'); else { resetDemo(); onClose(); } }}>Открыть демо</button>}
-            <button type="button" className="action action-small action-danger" onClick={() => setConfirm('clear')}>Очистить данные</button>
-          </div>
-          {confirm && <div className="inset mt-3 p-3 text-sm">
-            <p>{confirm === 'clear' ? 'Записи и изменения Иггдрасиля будут удалены.' : 'Текущие данные будут заменены. Если они нужны, сначала сохраните копию.'} {inCloud && 'Изменение применяется ко всем устройствам этого аккаунта.'}</p>
-            <div className="mt-2 flex flex-wrap justify-end gap-2"><button type="button" className="action action-small" onClick={() => { setPending(''); setConfirm(null); setError(''); }}>Отмена</button><button type="button" className="action action-small action-danger" onClick={apply}>Подтвердить</button></div>
-          </div>}
-          {error && <p className="form-error mt-2 text-sm" role="alert">{error}</p>}
-          <p className="success-text mt-2 text-xs" role="status">{status}</p>
-        </details>
-        <details className="disclosure quiet-border border-t">
-          <summary className="section-title"><span className="flex items-center gap-2"><ShieldCheck size={16} aria-hidden="true" /> Приватность и хранение данных</span><ChevronDown className="subtle" size={16} aria-hidden="true" /></summary>
-          <ul className="secondary list-disc space-y-1.5 pb-2 pl-5 text-xs leading-relaxed">
-            <li>Без входа в аккаунт все задачи, привычки и планы хранятся только локально в <code className="text-[var(--text)]">localStorage</code> вашего браузера.</li>
-            <li>При подключении облака снимки сохраняются в вашей персональной записи Supabase с изоляцией доступа (RLS) и историей последних 15 ревизий.</li>
-            <li>Собственные ключи ИИ (BYOK) передаются через защищённую <code className="text-[var(--text)]">HttpOnly</code>-куку и не хранятся в открытом состоянии браузера; контекст атласа отправляется в ИИ только по вашему выбору.</li>
-            <li>Вы в любой момент можете выгрузить полную JSON-копию или полностью очистить данные.</li>
-          </ul>
-        </details>
-        </div>}
+            </div>
+            <div className="inset flex flex-wrap items-center justify-between gap-3 p-3">
+              <div className="min-w-0 flex-1">
+                <p className="row-title">Фимбульвинтер</p>
+                <p className="secondary text-xs">Мягкий возврат на экране «Сегодня» после 3 дней тишины.</p>
+              </div>
+              {fimbulwinterPreview ? (
+                <button type="button" className="action action-small" onClick={() => setFimbulwinterPreview(false)}>
+                  Скрыть предпросмотр
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="action action-small"
+                  onClick={() => {
+                    setFimbulwinterPreview(true);
+                    navigate('dashboard');
+                    onClose();
+                  }}
+                >
+                  <FimbulwinterSigil size={15} /> Предпросмотр
+                </button>
+              )}
+            </div>
+            <details className="disclosure quiet-border border-t">
+              <summary className="section-title"><span>Сферы и цели</span><ChevronDown className="subtle" size={16} aria-hidden="true" /></summary>
+              <SphereSettings />
+            </details>
+            <details className="disclosure quiet-border border-t">
+              <summary className="section-title"><span>Копии и демонстрация</span><ChevronDown className="subtle" size={16} aria-hidden="true" /></summary>
+              <p className="secondary mb-3 text-xs">Копия включает личные заметки и историю. Храните её в доверенном месте.</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="action action-small" onClick={download}><Download size={15} aria-hidden="true" /> Сохранить копию</button>
+                <button type="button" className="action action-small" onClick={() => fileRef.current?.click()}><Upload size={15} aria-hidden="true" /> Восстановить</button>
+                <input ref={fileRef} type="file" accept="application/json,.json" onChange={(event) => { void load(event); }} hidden />
+                {!inCloud && <button type="button" className="action action-small" onClick={() => { if (hasEntries) setConfirm('demo'); else { resetDemo(); onClose(); } }}>Открыть демо</button>}
+                <button type="button" className="action action-small action-danger" onClick={() => setConfirm('clear')}>Очистить данные</button>
+              </div>
+              {confirm && <div className="inset mt-3 p-3 text-sm">
+                <p>{confirm === 'clear' ? 'Записи и изменения Иггдрасиля будут удалены.' : 'Текущие данные будут заменены. Если они нужны, сначала сохраните копию.'} {inCloud && 'Изменение применяется ко всем устройствам этого аккаунта.'}</p>
+                <div className="mt-2 flex flex-wrap justify-end gap-2"><button type="button" className="action action-small" onClick={() => { setPending(''); setConfirm(null); setError(''); }}>Отмена</button><button type="button" className="action action-small action-danger" onClick={apply}>Подтвердить</button></div>
+              </div>}
+              {error && <p className="form-error mt-2 text-sm" role="alert">{error}</p>}
+              <p className="success-text mt-2 text-xs" role="status">{status}</p>
+            </details>
+            <details className="disclosure quiet-border border-t">
+              <summary className="section-title"><span className="flex items-center gap-2"><ShieldCheck size={16} aria-hidden="true" /> Приватность и хранение данных</span><ChevronDown className="subtle" size={16} aria-hidden="true" /></summary>
+              <ul className="secondary list-disc space-y-1.5 pb-2 pl-5 text-xs leading-relaxed">
+                <li>Без входа в аккаунт все задачи, привычки и планы хранятся только локально в <code className="text-[var(--text)]">localStorage</code> вашего браузера.</li>
+                <li>При подключении облака снимки сохраняются в вашей персональной записи Supabase с изоляцией доступа (RLS) и историей последних 15 ревизий.</li>
+                <li>Собственные ключи ИИ (BYOK) передаются через защищённую <code className="text-[var(--text)]">HttpOnly</code>-куку и не хранятся в открытом состоянии браузера; контекст атласа отправляется в ИИ только по вашему выбору.</li>
+                <li>Вы в любой момент можете выгрузить полную JSON-копию или полностью очистить данные.</li>
+              </ul>
+            </details>
+            </div>}
+          </>
+        )}
       </div>
     </Dialog>
   );

@@ -38,7 +38,7 @@ import {
 import { isSafeHttpUrl } from '../utils/forge';
 import { getChainElapsed, hasChainSpace, MAX_ACTIVE_CHAINS, URGE_XP_REWARD } from '../utils/fetters';
 import type { RestActivityId } from '../utils/focusProtocols';
-import { createEmptyWorkspace, DATA_VERSION, isActivityXpSource, normalizeWorkspace, selectWorkspace, STORAGE_KEY, type WorkspaceData } from './persistence';
+import { createEmptyWorkspace, DATA_VERSION, isActivityXpSource, normalizeHiddenNavScreens, normalizeWorkspace, selectWorkspace, STORAGE_KEY, type WorkspaceData } from './persistence';
 
 export interface ActiveRestSession {
   activityId: RestActivityId;
@@ -316,6 +316,8 @@ export interface ApexState extends WorkspaceData {
   showNotice: (text: string, kind?: 'message' | 'xp' | 'level') => void;
   clearNotice: (id: string) => void;
   setTheme: (theme: Theme) => void;
+  setHiddenNavScreens: (screens: ScreenId[]) => void;
+  toggleNavScreenVisibility: (screen: ScreenId) => void;
   renameProfile: (name: string) => void;
   pinActivity: (id: SphereId | null) => void;
 
@@ -424,6 +426,27 @@ export const useApexStore = create<ApexState>()(
       showNotice: (text, kind = 'message') => set({ notice: { id: uid('notice'), text, kind } }),
       clearNotice: (id) => set((state) => state.notice?.id === id ? { notice: null } : state),
       setTheme: (theme) => set({ theme }),
+      setHiddenNavScreens: (screens) =>
+        set((state) => {
+          const hiddenNavScreens = normalizeHiddenNavScreens(screens);
+          return {
+            hiddenNavScreens,
+            activeScreen: hiddenNavScreens.includes(state.activeScreen) ? 'dashboard' : state.activeScreen,
+          };
+        }),
+      toggleNavScreenVisibility: (screen) =>
+        set((state) => {
+          if (screen === 'dashboard') return state;
+          const isHidden = state.hiddenNavScreens.includes(screen);
+          const next = isHidden
+            ? state.hiddenNavScreens.filter((id) => id !== screen)
+            : [...state.hiddenNavScreens, screen];
+          const hiddenNavScreens = normalizeHiddenNavScreens(next);
+          return {
+            hiddenNavScreens,
+            activeScreen: hiddenNavScreens.includes(state.activeScreen) ? 'dashboard' : state.activeScreen,
+          };
+        }),
       renameProfile: (name) => set((state) => ({ profile: { ...state.profile, name: name.trim().slice(0, 64) || state.profile.name } })),
       pinActivity: (id) => set((state) => ({ pinnedActivityId: state.spheres.find((sphere) => sphere.id === id)?.id ?? null })),
 
