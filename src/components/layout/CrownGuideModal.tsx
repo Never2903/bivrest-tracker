@@ -4,6 +4,7 @@ import {
   BookOpen,
   CalendarDays,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
@@ -241,7 +242,7 @@ function computePopoverStyle(
 function getMobileReservedHeight(popoverEl: HTMLDivElement | null, vh: number, stepIndex: number, isMinimized: boolean): number {
   if (popoverEl?.offsetHeight) return popoverEl.offsetHeight + 10;
   if (isMinimized) return 76;
-  return stepIndex === 0 ? Math.round(vh * 0.72) : Math.round(vh * 0.36);
+  return stepIndex === 0 ? Math.round(vh * 0.78) : Math.round(vh * 0.50);
 }
 
 export function CrownGuideModal() {
@@ -264,7 +265,9 @@ export function CrownGuideModal() {
   const [minimized, setMinimized] = useState(false);
   const [spotRect, setSpotRect] = useState<BoxRect | null>(null);
   const [popoverBox, setPopoverBox] = useState({ width: 440, height: 320 });
+  const [hasMoreBody, setHasMoreBody] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const scrolledForStep = useRef<number | null>(null);
 
   const activeStep = TOUR_STEPS[step] ?? TOUR_STEPS[0];
@@ -274,6 +277,16 @@ export function CrownGuideModal() {
     writeGuideFlag(CODEX_SEEN_KEY, true);
     closeGuide();
   }, [closeGuide]);
+
+  const measureBodyOverflow = useCallback(() => {
+    const el = bodyRef.current;
+    if (!el) {
+      setHasMoreBody(false);
+      return;
+    }
+    const remaining = el.scrollHeight - el.clientHeight - el.scrollTop;
+    setHasMoreBody(remaining > 12);
+  }, []);
 
   const measureSpot = useCallback(() => {
     const vw = window.innerWidth;
@@ -385,6 +398,57 @@ export function CrownGuideModal() {
   }, [step, confirmMode, isDemo, isMinimized, measureSpot]);
 
   useEffect(() => {
+    if (bodyRef.current) {
+      bodyRef.current.scrollTop = 0;
+    }
+  }, [isMinimized, step]);
+
+  useEffect(() => {
+    if (isMinimized) {
+      setHasMoreBody(false);
+      return;
+    }
+    const rafId = window.requestAnimationFrame(measureBodyOverflow);
+    const bodyEl = bodyRef.current;
+    const observer = new ResizeObserver(measureBodyOverflow);
+    if (bodyEl) {
+      observer.observe(bodyEl);
+      if (bodyEl.firstElementChild) observer.observe(bodyEl.firstElementChild);
+    }
+    window.addEventListener('resize', measureBodyOverflow);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      observer.disconnect();
+      window.removeEventListener('resize', measureBodyOverflow);
+    };
+  }, [confirmMode, isDemo, isMinimized, measureBodyOverflow, step]);
+
+  const goToStep = useCallback((nextStep: number) => {
+    setConfirmMode(null);
+    if (nextStep <= 0) setMinimized(false);
+    openGuide(nextStep);
+  }, [openGuide]);
+
+  const handlePrimaryNext = useCallback(() => {
+    const el = bodyRef.current;
+    if (el) {
+      const remaining = el.scrollHeight - el.clientHeight - el.scrollTop;
+      if (remaining > 12) {
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const maxTop = el.scrollHeight - el.clientHeight;
+        const targetTop = remaining <= el.clientHeight * 1.15
+          ? maxTop
+          : Math.min(maxTop, el.scrollTop + Math.max(120, Math.round(el.clientHeight * 0.85)));
+        el.scrollTo({ top: targetTop, behavior: reduced ? 'auto' : 'smooth' });
+        window.setTimeout(measureBodyOverflow, reduced ? 0 : 280);
+        return;
+      }
+    }
+    if (step === TOUR_STEPS.length - 1) finishTour();
+    else goToStep(step + 1);
+  }, [finishTour, goToStep, measureBodyOverflow, step]);
+
+  useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -393,25 +457,21 @@ export function CrownGuideModal() {
       }
       const targetTag = (event.target as HTMLElement | null)?.tagName;
       if (targetTag === 'INPUT' || targetTag === 'TEXTAREA') return;
-      if (event.key === 'ArrowRight' && step < TOUR_STEPS.length - 1) {
+      if (event.key === 'ArrowRight') {
         event.preventDefault();
-        setConfirmMode(null);
-        openGuide(step + 1);
+        if (isMinimized) {
+          if (step < TOUR_STEPS.length - 1) goToStep(step + 1);
+        } else {
+          handlePrimaryNext();
+        }
       } else if (event.key === 'ArrowLeft' && step > 0) {
         event.preventDefault();
-        setConfirmMode(null);
-        openGuide(step - 1);
+        goToStep(step - 1);
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [finishTour, openGuide, step]);
-
-  function goToStep(nextStep: number) {
-    setConfirmMode(null);
-    if (nextStep <= 0) setMinimized(false);
-    openGuide(nextStep);
-  }
+  }, [finishTour, goToStep, handlePrimaryNext, isMinimized, step]);
 
   function applyName(nextValue: string) {
     setNameInput(nextValue);
@@ -534,7 +594,13 @@ export function CrownGuideModal() {
               ))}
             </div>
 
-            <div className="codex-popover-body" id="codex-tour-desc">
+            <div className="codex-popover-body-wrap" data-has-more={hasMoreBody}>
+              <div
+                className="codex-popover-body"
+                id="codex-tour-desc"
+                ref={bodyRef}
+                onScroll={measureBodyOverflow}
+              >
               {step === 0 && (
                 <div className="codex-stack">
                   <p className="codex-lead">
@@ -692,12 +758,13 @@ export function CrownGuideModal() {
                   </ul>
                 </div>
               )}
+              </div>
             </div>
 
             <footer className="codex-footer">
               <button
                 type="button"
-                className="action action-small action-quiet"
+                className="action action-small action-quiet codex-skip-btn"
                 onClick={finishTour}
               >
                 Пропустить
@@ -714,7 +781,15 @@ export function CrownGuideModal() {
                   </button>
                 )}
 
-                {step === TOUR_STEPS.length - 1 ? (
+                {hasMoreBody ? (
+                  <button
+                    type="button"
+                    className="action action-small action-primary"
+                    onClick={handlePrimaryNext}
+                  >
+                    Далее <ChevronDown size={15} aria-hidden="true" />
+                  </button>
+                ) : step === TOUR_STEPS.length - 1 ? (
                   <>
                     <button
                       type="button"
@@ -724,7 +799,7 @@ export function CrownGuideModal() {
                         openAssistant();
                       }}
                     >
-                      <MimirWellSigil size={15} /> Открыть Мимира
+                      <MimirWellSigil size={15} /> Мимир
                     </button>
                     <button type="button" className="action action-small action-primary" onClick={finishTour}>
                       <Check size={15} aria-hidden="true" /> Завершить тур
@@ -734,7 +809,7 @@ export function CrownGuideModal() {
                   <button
                     type="button"
                     className="action action-small action-primary"
-                    onClick={() => goToStep(step + 1)}
+                    onClick={handlePrimaryNext}
                   >
                     {step === 0 ? 'Начать тур' : 'Далее'} <ChevronRight size={15} aria-hidden="true" />
                   </button>
