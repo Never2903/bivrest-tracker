@@ -20,6 +20,8 @@ jobs:
     name: Build Debug APK
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -36,6 +38,9 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Install npm dependencies
         run: npm ci
@@ -66,10 +71,33 @@ jobs:
           chmod +x android/gradlew
           cd android
           ./gradlew assembleDebug --no-daemon
+          cd ..
+          cp android/app/build/outputs/apk/debug/app-debug.apk krona-android-test.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: krona-android-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: krona-android-test-apk
+          path: krona-android-test.apk
           retention-days: 30
+
+      - name: Publish APK to GitHub Releases
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: Крона Android — Тестовая сборка
+          body: |
+            Тестовая сборка Android-приложения **Крона** (Capacitor + локальные уведомления).
+
+            ### Что работает в приложении
+            - Все экраны Кроны: Сегодня, Привычки (Гьяллархорн и Оковы), Иггдрасиль, Кузница Нидавеллира, План дня и Итоги.
+            - Нативные уведомления Android: таймеры фокуса/NSDR/привычек, напоминания по задачам Плана дня и утренняя мотивация по выбранному времени и стилю.
+
+            ### Установка
+            1. Скачайте файл `krona-android-test.apk` ниже и откройте его на телефоне.
+            2. Разрешите установку из браузера/файлового менеджера, если Android попросит подтверждение.
+            3. После запуска откройте **Настройки → Уведомления**, выдайте разрешение и проверьте кнопкой **«Тестовое уведомление»**.
+          files: krona-android-test.apk
+          make_latest: true
