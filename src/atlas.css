@@ -100,6 +100,24 @@
 .atlas-header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .atlas-header-actions :is(.action, .action-icon) { background-color: transparent; border-color: var(--line); color: var(--muted); }
 .atlas-header-actions .action-icon { flex-basis: 42px; width: 42px; min-height: 42px; height: 42px; }
+.atlas-settings-btn { position: relative; }
+.atlas-cloud-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid var(--rail);
+  background: var(--subtle);
+}
+.atlas-cloud-dot[data-phase='synced'] { background: var(--done); box-shadow: 0 0 7px color-mix(in srgb, var(--done) 60%, transparent); }
+.atlas-cloud-dot[data-phase='syncing'],
+.atlas-cloud-dot[data-phase='pending'],
+.atlas-cloud-dot[data-phase='loading'],
+.atlas-cloud-dot[data-phase='setup'] { background: var(--atlas-gold); }
+.atlas-cloud-dot[data-phase='conflict'],
+.atlas-cloud-dot[data-phase='error'] { background: var(--danger); box-shadow: 0 0 7px color-mix(in srgb, var(--danger) 65%, transparent); }
 .atlas-header-actions :is(.atlas-command, .atlas-guide) { min-height: 42px; gap: 7px; padding: 7px 10px; }
 .atlas-header-actions .atlas-assistant { min-height: 42px; color: var(--atlas-gold); background: var(--brand-fill); border-color: color-mix(in srgb, var(--brand) 34%, var(--line)); }
 .atlas-command kbd { color: var(--subtle); font: 550 10px/1.2 var(--display-font); white-space: nowrap; }

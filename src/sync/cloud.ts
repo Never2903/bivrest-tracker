@@ -6,11 +6,11 @@ import { setHabitSessionScope } from '../utils/habitSession';
 import { readSnapshot, snapshotOf, syncDecision, type RemoteWorkspace, type Snapshot, type WorkspaceCopy } from './snapshot';
 
 type Phase = 'disabled' | 'checking' | 'signedOut' | 'loading' | 'setup' | 'syncing' | 'synced' | 'pending' | 'offline' | 'error' | 'conflict';
-type CloudStatus = { phase: Phase; scope: string; email?: string; canEdit: boolean; message?: string };
+type CloudStatus = { phase: Phase; scope: string; email?: string; canEdit: boolean; message?: string; recoveryMode?: boolean };
 const url = import.meta.env.VITE_SUPABASE_URL?.trim();
 const publicKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
 const configured = Boolean(url && publicKey?.startsWith('sb_publishable_'));
-export const useCloudStatus = create<CloudStatus>(() => ({ phase: configured ? 'checking' : 'disabled', scope: 'device', canEdit: !configured }));
+export const useCloudStatus = create<CloudStatus>(() => ({ phase: configured ? 'checking' : 'disabled', scope: 'device', canEdit: !configured, recoveryMode: false }));
 
 type Draft = { key: string; serialized: string; copy: WorkspaceCopy; savedAt: number };
 type Account = {
@@ -38,13 +38,15 @@ let guest: WorkspaceData | undefined;
 
 function status(account: Account, phase: Phase, message?: string) {
   if (account !== current) return;
+  const recoveryMode = useCloudStatus.getState().recoveryMode;
   const next = {
     phase, scope: account.scope, email: account.email,
     canEdit: Boolean(account.copy),
     message: account.storageFailed ? 'Не удалось сохранить копию в браузере. Скачайте резервную копию через настройки.' : message,
+    recoveryMode,
   };
   useCloudStatus.setState((previous) => previous.phase === next.phase && previous.scope === next.scope
-    && previous.email === next.email && previous.canEdit === next.canEdit && previous.message === next.message ? previous : next);
+    && previous.email === next.email && previous.canEdit === next.canEdit && previous.message === next.message && previous.recoveryMode === next.recoveryMode ? previous : next);
 }
 
 function parseCopy(raw: string): { copy: WorkspaceCopy; savedAt: number } {
@@ -240,12 +242,18 @@ export async function startCloudSync() {
   started = true;
   try {
     const { createClient } = await import('@supabase/supabase-js');
-    client = createClient(url!, publicKey!, { auth: { detectSessionInUrl: false } });
+    client = createClient(url!, publicKey!, { auth: { detectSessionInUrl: true, flowType: 'pkce' } });
   } catch {
     useCloudStatus.setState({ phase: 'disabled', canEdit: true, message: 'Проверьте адрес проекта Supabase.' });
     return;
   }
-  client.auth.onAuthStateChange((_event, session) => { onSession(session); });
+  client.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      useCloudStatus.setState({ recoveryMode: true });
+      useApexStore.getState().setSettingsOpen(true);
+    }
+    onSession(session);
+  });
   useApexStore.subscribe((next, previous) => {
     const account = current;
     if (!account?.copy || account.applying) return;
@@ -274,8 +282,96 @@ export async function cloudSignIn(email: string, password: string) {
   try {
     const { error } = await client.auth.signInWithPassword({ email, password });
     if (!error) return;
+    if (error.code === 'email_not_confirmed') return 'Подтвердите почту по ссылке из письма, затем войдите.';
     return error.code === 'invalid_credentials' ? 'Проверьте адрес почты и пароль.' : 'Не удалось войти. Проверьте подключение и доступ аккаунта.';
   } catch { return 'Не удалось связаться с сервером входа.'; }
+}
+
+export async function cloudSignUp(
+  email: string,
+  password: string,
+): Promise<{ ok: true; needsConfirmation: boolean } | { ok: false; error: string }> {
+  if (!client) return { ok: false, error: 'Синхронизация пока не настроена.' };
+  if (password.length < 8) {
+    return { ok: false, error: 'Пароль должен содержать минимум 8 символов.' };
+  }
+  try {
+    const { data, error } = await client.auth.signUp({
+      email,
+      password,
+      options: { emailRedirectTo: window.location.origin },
+    });
+    if (error) {
+      if (error.code === 'user_already_exists' || error.code === 'email_exists') {
+        return { ok: false, error: 'Аккаунт с такой почтой уже существует. Попробуйте войти или сбросить пароль.' };
+      }
+      if (error.code === 'weak_password') {
+        return { ok: false, error: 'Выберите более надёжный пароль (минимум 8 символов).' };
+      }
+      if (error.code === 'over_email_send_rate_limit') {
+        return { ok: false, error: 'Слишком много писем подряд. Подождите пару минут.' };
+      }
+      if (error.code === 'signup_disabled') {
+        return { ok: false, error: 'Регистрация новых аккаунтов сейчас отключена администратором.' };
+      }
+      return { ok: false, error: 'Не удалось создать аккаунт. Проверьте почту и подключение.' };
+    }
+    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      return { ok: false, error: 'Аккаунт с такой почтой уже зарегистрирован. Попробуйте войти или сбросить пароль.' };
+    }
+    return { ok: true, needsConfirmation: !data.session };
+  } catch {
+    return { ok: false, error: 'Не удалось связаться с сервером регистрации.' };
+  }
+}
+
+export async function cloudRequestPasswordReset(
+  email: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!client) return { ok: false, error: 'Синхронизация пока не настроена.' };
+  try {
+    const { error } = await client.auth.resetPasswordForEmail(email, {
+      redirectTo: window.location.origin,
+    });
+    if (error) {
+      if (error.code === 'over_email_send_rate_limit') {
+        return { ok: false, error: 'Слишком частые запросы на сброс. Подождите пару минут.' };
+      }
+      return { ok: false, error: 'Не удалось отправить письмо для сброса пароля.' };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Не удалось связаться с сервером сброса пароля.' };
+  }
+}
+
+export async function cloudUpdatePassword(
+  newPassword: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!client) return { ok: false, error: 'Синхронизация пока не настроена.' };
+  if (newPassword.length < 8) {
+    return { ok: false, error: 'Новый пароль должен содержать минимум 8 символов.' };
+  }
+  try {
+    const { error } = await client.auth.updateUser({ password: newPassword });
+    if (error) {
+      if (error.code === 'weak_password') {
+        return { ok: false, error: 'Выберите более надёжный пароль (минимум 8 символов).' };
+      }
+      if (error.code === 'same_password') {
+        return { ok: false, error: 'Новый пароль должен отличаться от текущего.' };
+      }
+      return { ok: false, error: 'Не удалось обновить пароль. Попробуйте ещё раз.' };
+    }
+    useCloudStatus.setState({ recoveryMode: false });
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Не удалось связаться с сервером обновления пароля.' };
+  }
+}
+
+export function dismissRecoveryMode() {
+  useCloudStatus.setState({ recoveryMode: false });
 }
 
 export async function cloudSignOut() {

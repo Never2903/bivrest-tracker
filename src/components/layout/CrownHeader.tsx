@@ -1,5 +1,6 @@
 import { BookOpen, Search, Settings2 } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
+import { useCloudStatus } from '../../sync/cloud';
 import type { ScreenId } from '../../types/apex';
 import { Star } from '../skills/crownArt';
 import { MimirWellSigil } from '../ui/NorseSigils';
@@ -10,12 +11,28 @@ interface CrownHeaderProps {
   onNavigate: (screen: ScreenId) => void;
 }
 
+const syncHints: Record<string, string> = {
+  synced: 'Синхронизировано',
+  syncing: 'Синхронизация…',
+  pending: 'Ожидают отправки',
+  loading: 'Загрузка из облака…',
+  setup: 'Ожидает настройки облака',
+  offline: 'Нет связи с облаком',
+  error: 'Ошибка синхронизации',
+  conflict: 'Конфликт версий',
+};
+
 export function CrownHeader({ active, onNavigate }: CrownHeaderProps) {
   const openCommands = useApexStore((state) => state.setCommandPaletteOpen);
   const openSettings = useApexStore((state) => state.setSettingsOpen);
   const openAssistant = useApexStore((state) => state.openAssistant);
   const openGuide = useApexStore((state) => state.openGuide);
   const demo = useApexStore((state) => state.isDemo);
+  const { phase } = useCloudStatus();
+  const showCloudDot = phase !== 'disabled' && phase !== 'signedOut' && phase !== 'checking';
+  const settingsTitle = showCloudDot && syncHints[phase]
+    ? `Настройки и данные · ${syncHints[phase]}`
+    : 'Настройки и данные';
 
   return (
     <header className="atlas-header">
@@ -44,7 +61,16 @@ export function CrownHeader({ active, onNavigate }: CrownHeaderProps) {
           <button type="button" className="atlas-command action" aria-label="Поиск и команды" title="Поиск и команды · Ctrl K" onClick={() => openCommands(true)}>
             <Search size={16} aria-hidden="true" /><kbd aria-hidden="true">Ctrl K</kbd>
           </button>
-          <button type="button" className="action-icon" aria-label="Настройки и данные" title="Настройки и данные" onClick={() => openSettings(true)}><Settings2 size={18} strokeWidth={1.7} aria-hidden="true" /></button>
+          <button
+            type="button"
+            className="action-icon atlas-settings-btn"
+            aria-label={settingsTitle}
+            title={settingsTitle}
+            onClick={() => openSettings(true)}
+          >
+            <Settings2 size={18} strokeWidth={1.7} aria-hidden="true" />
+            {showCloudDot && <span className="atlas-cloud-dot" data-phase={phase} aria-hidden="true" />}
+          </button>
         </div>
       </div>
     </header>

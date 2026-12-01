@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { buildCrownWorlds, CROWN_BRANCH_LIMIT, CROWN_WORLD_TEMPLATES, createsCrownCycle, crownPrerequisite, findCrownNode, findCrownSkill, findCrownTemplate, getActiveCrownWorldTemplates, getCrownProgress, getCrownSkillSphere, type CrownWorldEdit, type WorldId } from '../data/crownTree';
-import { createB2BForgePlan, createForgeTechnicalSkills } from '../data/nidavellir';
+import { createB2BForgePlan, createForgeTechnicalSkills, FORGE_PLAN_TEMPLATES } from '../data/nidavellir';
 import type { AssistantSkillContext } from '../data/assistant';
 import {
   DailyCheckIn,
@@ -346,6 +346,7 @@ export interface ApexState extends WorkspaceData {
 
   // Нидавеллир (Комплексные планы)
   saveForgePlan: (draft: ForgePlanDraft, id?: string) => ActionResult & { planId?: string };
+  createForgePlanFromTemplate: (templateId: string) => string | null;
   deleteForgePlan: (planId: string) => void;
   restoreDefaultForgePlan: () => string;
   addForgeStage: (planId: string, title: string, subtitle?: string) => ActionResult;
@@ -985,6 +986,42 @@ export const useApexStore = create<ApexState>()(
         };
         set({ forgePlans: [...state.forgePlans, created] });
         return { ok: true, planId: created.id };
+      },
+
+      createForgePlanFromTemplate: (templateId) => {
+        const template = FORGE_PLAN_TEMPLATES.find((item) => item.id === templateId);
+        if (!template) return null;
+        const state = get();
+        const built = template.build(new Date().toISOString());
+        const alreadyExists = state.forgePlans.some((plan) => plan.id === built.id);
+        const plan: ForgePlan = alreadyExists ? { ...built, id: uid('forge') } : built;
+
+        let skills = state.skills;
+        if (template.requiresTechSkills) {
+          const existingIds = new Set(skills.map((skill) => skill.id));
+          const missing = createForgeTechnicalSkills().filter((skill) => !existingIds.has(skill.id));
+          if (missing.length) skills = [...skills, ...missing];
+        }
+
+        const sphereIds = new Set(state.spheres.map((sphere) => sphere.id));
+        const fallbackSphere = state.spheres[0]?.id ?? 'university';
+        const sanitized: ForgePlan = {
+          ...plan,
+          defaultSphereId: sphereIds.has(plan.defaultSphereId) ? plan.defaultSphereId : fallbackSphere,
+          stages: plan.stages.map((stage) => ({
+            ...stage,
+            steps: stage.steps.map((step) => ({
+              ...step,
+              sphereId: sphereIds.has(step.sphereId) ? step.sphereId : fallbackSphere,
+            })),
+          })),
+        };
+
+        set({
+          forgePlans: [...state.forgePlans, sanitized],
+          skills,
+        });
+        return sanitized.id;
       },
 
       deleteForgePlan: (planId) => {

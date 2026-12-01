@@ -1,5 +1,6 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { BookOpen, Check, ChevronDown, Download, Monitor, Plus, Upload } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, Download, Monitor, Plus, ShieldCheck, Upload } from 'lucide-react';
+import { DEFAULT_B2B_PLAN_ID } from '../../data/nidavellir';
 import { useApexStore } from '../../store/useApexStore';
 import { useCloudStatus } from '../../sync/cloud';
 import type { Theme } from '../../types/apex';
@@ -43,13 +44,26 @@ function Settings({ onClose }: { onClose: () => void }) {
   const skills = useApexStore((state) => state.skills);
   const crownLayout = useApexStore((state) => state.crownLayout);
   const weeklyReviews = useApexStore((state) => state.weeklyReviews);
+  const chains = useApexStore((state) => state.chains);
+  const forgePlans = useApexStore((state) => state.forgePlans);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState<'demo' | 'clear' | 'import' | null>(null);
   const [pending, setPending] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
-  const hasEntries = Boolean(tasks.length || habits.length || checkIns.length || Object.keys(reflections).length || Object.keys(weeklyReviews).length
-    || Object.keys(crownLayout).length || skills.some((item) => item.history.length));
+  const hasEntries = Boolean(
+    tasks.length
+      || habits.length
+      || chains.length
+      || checkIns.length
+      || Object.keys(reflections).length
+      || Object.keys(weeklyReviews).length
+      || Object.keys(crownLayout).length
+      || skills.some((item) => item.history.length)
+      || forgePlans.some(
+        (plan) => plan.id !== DEFAULT_B2B_PLAN_ID || plan.stages.some((st) => st.steps.some((sp) => sp.isCompleted)),
+      ),
+  );
 
   function download() {
     const url = URL.createObjectURL(new Blob([exportBackup()], { type: 'application/json' }));
@@ -182,6 +196,15 @@ function Settings({ onClose }: { onClose: () => void }) {
           </div>}
           {error && <p className="form-error mt-2 text-sm" role="alert">{error}</p>}
           <p className="success-text mt-2 text-xs" role="status">{status}</p>
+        </details>
+        <details className="disclosure quiet-border border-t">
+          <summary className="section-title"><span className="flex items-center gap-2"><ShieldCheck size={16} aria-hidden="true" /> Приватность и хранение данных</span><ChevronDown className="subtle" size={16} aria-hidden="true" /></summary>
+          <ul className="secondary list-disc space-y-1.5 pb-2 pl-5 text-xs leading-relaxed">
+            <li>Без входа в аккаунт все задачи, привычки и планы хранятся только локально в <code className="text-[var(--text)]">localStorage</code> вашего браузера.</li>
+            <li>При подключении облака снимки сохраняются в вашей персональной записи Supabase с изоляцией доступа (RLS) и историей последних 15 ревизий.</li>
+            <li>Собственные ключи ИИ (BYOK) передаются через защищённую <code className="text-[var(--text)]">HttpOnly</code>-куку и не хранятся в открытом состоянии браузера; контекст атласа отправляется в ИИ только по вашему выбору.</li>
+            <li>Вы в любой момент можете выгрузить полную JSON-копию или полностью очистить данные.</li>
+          </ul>
         </details>
         </div>}
       </div>

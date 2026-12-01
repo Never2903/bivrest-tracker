@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
-import { createB2BForgePlan, createForgeTechnicalSkills } from '../src/data/nidavellir.ts';
+import { createB2BForgePlan, createForgeTechnicalSkills, FORGE_PLAN_TEMPLATES } from '../src/data/nidavellir.ts';
 import { createEmptyWorkspace, DATA_VERSION, isActivityXpSource, normalizeWorkspace } from '../src/store/persistence.ts';
 import { applyFlexibleShift, formatShiftNotice, resolveFlexibleDaySchedule } from '../src/utils/behavior.ts';
 import { getNextForgeStep, getPlanSkillBreakdown, getPlanStats, getStageStats, suggestForgeSlotMinutes } from '../src/utils/forge.ts';
@@ -165,4 +166,29 @@ test('Forge helper functions compute stats, next step priority, cadence slot min
   // Weekday (Monday 2026-11-30) vs Weekend (Saturday 2026-12-05)
   assert.equal(suggestForgeSlotMinutes('2026-11-30', { weekdayMinutes: 120, weekendMinutes: 270, weeklyHoursLabel: '' }, 180), 120);
   assert.equal(suggestForgeSlotMinutes('2026-12-05', { weekdayMinutes: 120, weekendMinutes: 270, weeklyHoursLabel: '' }, 180), 180);
+});
+
+test('All Nidavellir plan templates pass workspace normalization cleanly', () => {
+  assert.equal(FORGE_PLAN_TEMPLATES.length, 4);
+  const base = createEmptyWorkspace();
+  for (const tpl of FORGE_PLAN_TEMPLATES) {
+    const plan = tpl.build();
+    assert.ok(plan.stages.length >= 3, `${tpl.id} should have stages`);
+    assert.ok(plan.stages.every((st) => st.steps.length > 0), `${tpl.id} stages should have steps`);
+    const normalized = normalizeWorkspace({ ...base, forgePlans: [plan] }, DATA_VERSION);
+    assert.equal(normalized.forgePlans.length, 1);
+    assert.equal(normalized.forgePlans[0].id, plan.id);
+    assert.equal(normalized.forgePlans[0].stages.length, plan.stages.length);
+  }
+});
+
+test('vercel.json is valid JSON and enforces Content-Security-Policy', () => {
+  const raw = fs.readFileSync(new URL('../vercel.json', import.meta.url), 'utf8');
+  const parsed = JSON.parse(raw);
+  const rootRule = parsed.headers.find((rule) => rule.source === '/(.*)');
+  assert.ok(rootRule);
+  const cspHeader = rootRule.headers.find((h) => h.key === 'Content-Security-Policy');
+  assert.ok(cspHeader);
+  assert.match(cspHeader.value, /script-src 'self'/);
+  assert.match(cspHeader.value, /frame-ancestors 'none'/);
 });

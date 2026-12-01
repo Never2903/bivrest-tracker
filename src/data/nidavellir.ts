@@ -709,3 +709,434 @@ export function createB2BForgePlan(createdAt = '2026-11-30T00:00:00.000Z'): Forg
     createdAt,
   };
 }
+
+export function createExamSprintPlan(createdAt = '2026-11-30T00:00:00.000Z'): ForgePlan {
+  return {
+    id: 'forge-exam-sprint-3w',
+    title: 'Подготовка к сессии и экзаменам · 3 недели',
+    artifactName: 'Конспекты, карточки активного вспоминания и закрытая сессия',
+    subtitle: 'Спокойная подготовка без ночных авралов: аудит билетов, активное вспоминание и пробные прогоны.',
+    cadence: {
+      weekdayMinutes: 120,
+      weekendMinutes: 180,
+      weeklyHoursLabel: '2 ч в будни · 3 ч в выходные (~16 ч/нед)',
+    },
+    defaultSphereId: 'university',
+    stages: [
+      {
+        id: 'exam-w1',
+        weekNumber: 1,
+        title: 'Неделя 1: Аудит билетов и базовый каркас',
+        subtitle: 'Собрать все темы и закрыть самые тяжёлые пробелы',
+        steps: [
+          {
+            id: 'exam-s1',
+            title: 'Свести список билетов и отметить «красные» темы',
+            track: 'theory',
+            notes: 'Разделить вопросы на знакомые, средние и непонятные.',
+            skillId: 'skill-pm',
+            sphereId: 'university',
+            estimatedMinutes: 60,
+            xpReward: 40,
+            isCompleted: false,
+          },
+          {
+            id: 'exam-s2',
+            title: 'Разобрать 5 самых сложных тем с конспектом своими словами',
+            track: 'practice',
+            notes: 'Метод Фейнмана: объяснить каждую тему на 1 странице без подглядывания.',
+            skillId: 'skill-fastlearn',
+            sphereId: 'university',
+            estimatedMinutes: 120,
+            xpReward: 55,
+            isCompleted: false,
+          },
+          {
+            id: 'exam-s3',
+            title: 'Собрать шпаргалку-схему связей по ключевому предмету',
+            track: 'practice',
+            skillId: 'skill-sysanalysis',
+            sphereId: 'university',
+            estimatedMinutes: 90,
+            xpReward: 50,
+            isCompleted: false,
+          },
+        ],
+      },
+      {
+        id: 'exam-w2',
+        weekNumber: 2,
+        title: 'Неделя 2: Глубокая проработка и практика',
+        subtitle: 'Решение типовых задач и интервальное повторение',
+        steps: [
+          {
+            id: 'exam-s4',
+            title: 'Прорешать 2 блока практических задач / лабораторных по экзамену',
+            track: 'practice',
+            skillId: 'skill-sysanalysis',
+            sphereId: 'university',
+            estimatedMinutes: 150,
+            xpReward: 65,
+            isCompleted: false,
+          },
+          {
+            id: 'exam-s5',
+            title: 'Провести 3 сессии активного вспоминания по 30 минут без конспекта',
+            track: 'theory',
+            skillId: 'skill-fastlearn',
+            sphereId: 'university',
+            estimatedMinutes: 90,
+            xpReward: 50,
+            isCompleted: false,
+          },
+        ],
+      },
+      {
+        id: 'exam-w3',
+        weekNumber: 3,
+        title: 'Неделя 3: Пробные экзамены и дошлифовка',
+        subtitle: 'Имитация тайминга экзамена и восстановление перед сдачей',
+        steps: [
+          {
+            id: 'exam-s6',
+            title: 'Пройти 2 пробных билета по таймеру (без подсказок)',
+            track: 'practice',
+            skillId: 'skill-fastlearn',
+            sphereId: 'university',
+            estimatedMinutes: 120,
+            xpReward: 65,
+            isCompleted: false,
+          },
+          {
+            id: 'exam-s7',
+            title: 'Закрыть список слабых вопросов и выспаться перед экзаменом',
+            track: 'custom',
+            skillId: 'skill-pm',
+            sphereId: 'university',
+            estimatedMinutes: 60,
+            xpReward: 45,
+            isCompleted: false,
+          },
+        ],
+      },
+    ],
+    resources: [
+      {
+        id: 'exam-res-recall',
+        direction: 'Методика обучения',
+        title: 'Активное вспоминание и интервальное повторение',
+        links: [{ label: 'Гайд по Active Recall', url: 'https://www.coursera.org/articles/active-recall' }],
+        focus: 'Короткие тесты по памяти вместо пассивного перечитывания конспектов.',
+        skillId: 'skill-fastlearn',
+        isStudied: false,
+      },
+    ],
+    playbooks: [
+      {
+        id: 'exam-pb',
+        kind: 'protocol',
+        title: 'Правило спокойной подготовки',
+        items: [
+          {
+            id: 'exam-pb-1',
+            heading: 'Сначала тест, потом чтение',
+            body: 'В начале каждой сессии 10 минут выписывай по памяти всё, что помнишь по билету, и только потом открывай конспект.',
+          },
+        ],
+      },
+    ],
+    archived: false,
+    createdAt,
+  };
+}
+
+export function createEndurance10kPlan(createdAt = '2026-11-30T00:00:00.000Z'): ForgePlan {
+  return {
+    id: 'forge-endurance-10k-4w',
+    title: 'Выносливость и 10 км · 4 недели',
+    artifactName: 'Уверенный забег на 10 км без перегрузки',
+    subtitle: 'Постепенный набор аэробной базы, силовая профилактика суставов и режим восстановления.',
+    cadence: {
+      weekdayMinutes: 45,
+      weekendMinutes: 75,
+      weeklyHoursLabel: '45 мин в будни · 75 мин в выходные (~5 ч/нед)',
+    },
+    defaultSphereId: 'sport',
+    stages: [
+      {
+        id: 'run-w1',
+        weekNumber: 1,
+        title: 'Неделя 1: Лёгкая база и мобильность',
+        steps: [
+          {
+            id: 'run-s1',
+            title: '2 лёгкие пробежки по 4–5 км в разговорном темпе',
+            track: 'practice',
+            skillId: 'skill-cardio',
+            sphereId: 'sport',
+            estimatedMinutes: 70,
+            xpReward: 50,
+            isCompleted: false,
+          },
+          {
+            id: 'run-s2',
+            title: 'Силовая профилактика ног и кора (25 мин)',
+            track: 'practice',
+            skillId: 'skill-strength',
+            sphereId: 'sport',
+            estimatedMinutes: 30,
+            xpReward: 40,
+            isCompleted: false,
+          },
+        ],
+      },
+      {
+        id: 'run-w2',
+        weekNumber: 2,
+        title: 'Неделя 2: Длительный бег и темповые отрезки',
+        steps: [
+          {
+            id: 'run-s3',
+            title: 'Темповая тренировка: 4×800 м с лёгким шагом между отрезками',
+            track: 'practice',
+            skillId: 'skill-cardio',
+            sphereId: 'sport',
+            estimatedMinutes: 50,
+            xpReward: 55,
+            isCompleted: false,
+          },
+          {
+            id: 'run-s4',
+            title: 'Спокойный длительный кросс 7 км + растяжка',
+            track: 'practice',
+            skillId: 'skill-recovery',
+            sphereId: 'sport',
+            estimatedMinutes: 60,
+            xpReward: 55,
+            isCompleted: false,
+          },
+        ],
+      },
+      {
+        id: 'run-w3',
+        weekNumber: 3,
+        title: 'Неделя 3: Пиковый объём',
+        steps: [
+          {
+            id: 'run-s5',
+            title: 'Длительный кросс 8.5 км в ровном пульсе',
+            track: 'practice',
+            skillId: 'skill-cardio',
+            sphereId: 'sport',
+            estimatedMinutes: 65,
+            xpReward: 65,
+            isCompleted: false,
+          },
+          {
+            id: 'run-s6',
+            title: 'Восстановительный вечер: сон 8+ ч и мобильность голеностопа',
+            track: 'custom',
+            skillId: 'skill-recovery',
+            sphereId: 'sport',
+            estimatedMinutes: 30,
+            xpReward: 40,
+            isCompleted: false,
+          },
+        ],
+      },
+      {
+        id: 'run-w4',
+        weekNumber: 4,
+        title: 'Неделя 4: Подводка и контрольные 10 км',
+        steps: [
+          {
+            id: 'run-s7',
+            title: 'Лёгкая разминочная пробежка 4 км за 3 дня до старта',
+            track: 'practice',
+            skillId: 'skill-recovery',
+            sphereId: 'sport',
+            estimatedMinutes: 35,
+            xpReward: 40,
+            isCompleted: false,
+          },
+          {
+            id: 'run-s8',
+            title: 'Контрольный забег на 10 км с фиксацией времени и самочувствия',
+            track: 'practice',
+            skillId: 'skill-cardio',
+            sphereId: 'sport',
+            estimatedMinutes: 75,
+            xpReward: 85,
+            isCompleted: false,
+          },
+        ],
+      },
+    ],
+    resources: [],
+    playbooks: [
+      {
+        id: 'run-pb',
+        kind: 'protocol',
+        title: 'Правило 80/20 для бега без травм',
+        items: [
+          {
+            id: 'run-pb-1',
+            heading: '80% объёма — в лёгкой зоне',
+            body: 'Если на пробежке трудно говорить короткими фразами, темп слишком высокий — замедлись, чтобы сохранить суставы и прогресс.',
+          },
+        ],
+      },
+    ],
+    archived: false,
+    createdAt,
+  };
+}
+
+export function createMvpLaunchPlan(createdAt = '2026-11-30T00:00:00.000Z'): ForgePlan {
+  return {
+    id: 'forge-mvp-launch-3w',
+    title: 'Запуск пет-проекта / MVP · 3 недели',
+    artifactName: 'Рабочий MVP с первыми 10 живыми пользователями',
+    subtitle: 'От проверки боли на 5 интервью до релиза рабочего сценария и сбора первой обратной связи.',
+    cadence: {
+      weekdayMinutes: 120,
+      weekendMinutes: 240,
+      weeklyHoursLabel: '2 ч в будни · 4 ч в выходные (~18 ч/нед)',
+    },
+    defaultSphereId: 'business',
+    stages: [
+      {
+        id: 'mvp-w1',
+        weekNumber: 1,
+        title: 'Неделя 1: Боль, гипотеза и прототип',
+        steps: [
+          {
+            id: 'mvp-s1',
+            title: 'Провести 5 коротких интервью с потенциальными пользователями',
+            track: 'revenue',
+            skillId: 'skill-outreach',
+            sphereId: 'business',
+            estimatedMinutes: 120,
+            xpReward: 60,
+            isCompleted: false,
+          },
+          {
+            id: 'mvp-s2',
+            title: 'Вырезать всё лишнее и зафиксировать 1 ключевой сценарий MVP',
+            track: 'theory',
+            skillId: 'skill-pm',
+            sphereId: 'university',
+            estimatedMinutes: 60,
+            xpReward: 45,
+            isCompleted: false,
+          },
+        ],
+      },
+      {
+        id: 'mvp-w2',
+        weekNumber: 2,
+        title: 'Неделя 2: Сборка ядра продукта',
+        steps: [
+          {
+            id: 'mvp-s3',
+            title: 'Собрать сквозной рабочий путь пользователя без полировки деталей',
+            track: 'practice',
+            skillId: 'skill-ts-react',
+            sphereId: 'university',
+            estimatedMinutes: 180,
+            xpReward: 75,
+            isCompleted: false,
+          },
+          {
+            id: 'mvp-s4',
+            title: 'Подключить базовую аналитику и обработку ошибок',
+            track: 'practice',
+            skillId: 'skill-devops-ai',
+            sphereId: 'university',
+            estimatedMinutes: 90,
+            xpReward: 50,
+            isCompleted: false,
+          },
+        ],
+      },
+      {
+        id: 'mvp-w3',
+        weekNumber: 3,
+        title: 'Неделя 3: Релиз и первые пользователи',
+        steps: [
+          {
+            id: 'mvp-s5',
+            title: 'Опубликовать лендинг/демо и пригласить 10 первых пользователей',
+            track: 'revenue',
+            skillId: 'skill-pitching',
+            sphereId: 'business',
+            estimatedMinutes: 120,
+            xpReward: 70,
+            isCompleted: false,
+          },
+          {
+            id: 'mvp-s6',
+            title: 'Разобрать фидбэк и сформировать план v1.1',
+            track: 'revenue',
+            skillId: 'skill-negotiation',
+            sphereId: 'business',
+            estimatedMinutes: 60,
+            xpReward: 55,
+            isCompleted: false,
+          },
+        ],
+      },
+    ],
+    resources: [],
+    playbooks: [],
+    archived: false,
+    createdAt,
+  };
+}
+
+export interface ForgePlanTemplateMeta {
+  id: string;
+  title: string;
+  badge: string;
+  durationLabel: string;
+  description: string;
+  requiresTechSkills?: boolean;
+  build: (createdAt?: string) => ForgePlan;
+}
+
+export const FORGE_PLAN_TEMPLATES: ForgePlanTemplateMeta[] = [
+  {
+    id: DEFAULT_B2B_PLAN_ID,
+    title: 'B2B-портал и выход на фриланс',
+    badge: 'Full-Stack · Бизнес',
+    durationLabel: '4 недели · ~22 ч/нед',
+    description: 'TypeScript, React, Node.js, PostgreSQL/Prisma, безопасность OWASP, деплой и выход на коммерческие заказы.',
+    requiresTechSkills: true,
+    build: createB2BForgePlan,
+  },
+  {
+    id: 'forge-exam-sprint-3w',
+    title: 'Подготовка к сессии и экзаменам',
+    badge: 'Учёба · Фокус',
+    durationLabel: '3 недели · ~16 ч/нед',
+    description: 'Аудит билетов, активное вспоминание, разбор сложных тем и пробные прогоны по таймеру.',
+    build: createExamSprintPlan,
+  },
+  {
+    id: 'forge-endurance-10k-4w',
+    title: 'Выносливость и 10 км',
+    badge: 'Спорт · Здоровье',
+    durationLabel: '4 недели · ~5 ч/нед',
+    description: 'Аэробная база, темповые отрезки, силовая профилактика суставов и контрольный забег на 10 км.',
+    build: createEndurance10kPlan,
+  },
+  {
+    id: 'forge-mvp-launch-3w',
+    title: 'Запуск пет-проекта / MVP',
+    badge: 'Продукт · Стартап',
+    durationLabel: '3 недели · ~18 ч/нед',
+    description: 'От 5 проблемных интервью и минимального прототипа до публикации и первых 10 живых пользователей.',
+    requiresTechSkills: true,
+    build: createMvpLaunchPlan,
+  },
+];

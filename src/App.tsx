@@ -7,6 +7,7 @@ import { Notice } from './components/ui/Notice';
 import { useApexStore } from './store/useApexStore';
 import { useCloudStatus } from './sync/cloud';
 import type { ScreenId } from './types/apex';
+import { applyPwaUpdate, dismissPwaUpdate, usePwaUpdate } from './utils/pwa';
 import { useTheme } from './utils/theme';
 
 const CrownTree = lazy(() => import('./components/skills/CrownTree').then(({ CrownTree }) => ({ default: CrownTree })));
@@ -33,6 +34,7 @@ export const App: React.FC = () => {
   const isAssistantOpen = useApexStore((s) => Boolean(s.assistant));
   const theme = useApexStore((state) => state.theme);
   const { phase, scope, canEdit } = useCloudStatus();
+  const { updateAvailable, dismissed } = usePwaUpdate();
   const [mapVisit, setMapVisit] = useState(0);
   const [paletteMounted, setPaletteMounted] = useState(isCommandPaletteOpen);
   const [hasPendingFocusSession] = useState(() => {
@@ -110,6 +112,17 @@ export const App: React.FC = () => {
       <LazyMotion features={domAnimation} strict>
         <div className="atlas-shell" data-screen={activeScreen} key={scope}>
           <CrownHeader active={activeScreen} onNavigate={navigate} />
+          {updateAvailable && !dismissed && (
+            <aside className="atlas-content pb-0">
+              <div className="inset flex flex-wrap items-center justify-between gap-2 p-3" role="status">
+                <p className="text-sm">Доступна новая версия Кроны.</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="action action-small action-quiet" onClick={dismissPwaUpdate}>Позже</button>
+                  <button type="button" className="action action-small action-primary" onClick={applyPwaUpdate}>Обновить</button>
+                </div>
+              </div>
+            </aside>
+          )}
           {canEdit && phase === 'conflict' && <aside className="atlas-content">
             <div className="inset flex flex-wrap items-center justify-between gap-2 p-3" role="status">
               <p className="text-sm">Записи изменились на другом устройстве. Откройте настройки, чтобы выбрать версию.</p>

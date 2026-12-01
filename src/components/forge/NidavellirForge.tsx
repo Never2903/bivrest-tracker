@@ -81,7 +81,7 @@ export function NidavellirForge() {
   const [skillFilter, setSkillFilter] = useState<string>('');
   const [hideDone, setHideDone] = useState(false);
 
-  const [planModal, setPlanModal] = useState<{ mode: 'new' } | { mode: 'edit'; plan: ForgePlan } | null>(null);
+  const [planModal, setPlanModal] = useState<{ mode: 'new'; initialMode?: 'template' | 'custom' } | { mode: 'edit'; plan: ForgePlan } | null>(null);
   const [stepModal, setStepModal] = useState<{ stageId: string; step?: ForgeStep } | null>(null);
   const [slotModal, setSlotModal] = useState<{ stage: ForgeStage; step: ForgeStep } | null>(null);
   const [resourceModal, setResourceModal] = useState<{ resource?: ForgeResource } | 'new' | null>(null);
@@ -257,13 +257,16 @@ export function NidavellirForge() {
           <h2 className="section-title">В горне пока нет активных планов</h2>
           <p className="secondary text-sm">Создайте комплексный план или восстановите 4-недельный B2B-маршрут.</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="action action-primary" onClick={() => setPlanModal({ mode: 'new' })}>
-              <Plus size={16} aria-hidden="true" /> Создать план
+            <button type="button" className="action action-primary" onClick={() => setPlanModal({ mode: 'new', initialMode: 'template' })}>
+              <Sparkles size={16} aria-hidden="true" /> Шаблоны планов
+            </button>
+            <button type="button" className="action" onClick={() => setPlanModal({ mode: 'new', initialMode: 'custom' })}>
+              <Plus size={16} aria-hidden="true" /> Создать с нуля
             </button>
             {!hasDefaultPlan && (
               <button
                 type="button"
-                className="action"
+                className="action action-quiet"
                 onClick={() => {
                   const id = restoreDefaultPlan();
                   setSelectedPlanId(id);
@@ -826,6 +829,7 @@ export function NidavellirForge() {
       {planModal && (
         <ForgePlanModal
           plan={planModal.mode === 'edit' ? planModal.plan : undefined}
+          initialMode={planModal.mode === 'new' ? planModal.initialMode : undefined}
           onClose={() => setPlanModal(null)}
           onSaved={(id) => setSelectedPlanId(id)}
           onDeleted={() => setSelectedPlanId('')}
