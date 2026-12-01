@@ -58,7 +58,7 @@ function CommandSearch({ onClose, onCreate }: { onClose: () => void; onCreate: (
       { key: 'add', icon: Plus, label: 'Новая задача', search: 'Новая задача создать блок', hint: trimmed ? 'Действие' : '', action: onCreate },
       { key: 'rest-nsdr', icon: Wind, label: 'Отдых и NSDR', subtitle: 'Восстановление и дыхание · 2–20 мин', search: 'отдых перерыв nsdr сон дыхание вздох перезагрузка таймер помодоро', hint: trimmed ? 'Действие' : '', action: () => { onClose(); openRestTimer('nsdr', 10); } },
       { key: 'assistant', icon: MimirWellSigil, label: 'ИИ-помощник', subtitle: 'Источник Мимира · советник атласа', search: 'ИИ-помощник мимир источник советник чат gpt', hint: trimmed ? 'Действие' : '', action: () => { onClose(); openAssistant(); } },
-      { key: 'guide', icon: BookOpen, label: 'Кодекс Кроны и легенды', subtitle: 'Гайд по интерфейсу, Иггдрасилю и Оковам', search: 'кодекс гайд руководство обучение легенда фенрир глейпнир иггдрасиль', hint: trimmed ? 'Действие' : '', action: () => { onClose(); openGuide(0); } },
+      { key: 'guide', icon: BookOpen, label: 'Кодекс Crona и легенды', subtitle: 'Гайд по интерфейсу, Иггдрасилю и Оковам', search: 'кодекс гайд руководство обучение легенда фенрир глейпнир иггдрасиль', hint: trimmed ? 'Действие' : '', action: () => { onClose(); openGuide(0); } },
       { key: 'settings', icon: Settings2, label: 'Настройки', search: 'Настройки тема облако бэкап', hint: trimmed ? 'Действие' : '', action: () => { onClose(); openSettings(true); } },
     ];
 

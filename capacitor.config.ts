@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'app.krona.atlas',
-  appName: 'Крона',
+  appName: 'Crona',
   webDir: 'dist',
   server: {
     androidScheme: 'https',

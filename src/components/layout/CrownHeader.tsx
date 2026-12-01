@@ -3,7 +3,6 @@ import { BookOpen, Search, Settings2 } from 'lucide-react';
 import { useApexStore } from '../../store/useApexStore';
 import { useCloudStatus } from '../../sync/cloud';
 import type { ScreenId } from '../../types/apex';
-import { Star } from '../skills/crownArt';
 import { MimirWellSigil } from '../ui/NorseSigils';
 import { NAV_ITEMS } from './navigation';
 
@@ -42,9 +41,9 @@ export function CrownHeader({ active, onNavigate, onPreload }: CrownHeaderProps)
     <header className="atlas-header">
       <a className="atlas-skip" href="#workspace-content">К содержимому</a>
       <div className="atlas-header-inner">
-        <button type="button" className="atlas-brand" onClick={() => onNavigate('dashboard')} aria-label="Крона — сегодня">
-          <Star />
-          <span><strong>Крона</strong><small>Личный атлас</small></span>
+        <button type="button" className="atlas-brand" onClick={() => onNavigate('dashboard')} aria-label="Crona — сегодня">
+          <img className="atlas-brand-icon" src={`${import.meta.env.BASE_URL}crown/icon-192.png`} alt="" />
+          <span><strong>Crona</strong><small>Личный атлас</small></span>
         </button>
         <nav
           className="atlas-nav"
@@ -68,7 +67,7 @@ export function CrownHeader({ active, onNavigate, onPreload }: CrownHeaderProps)
         </nav>
         <div className="atlas-header-actions">
           {demo && <span className="atlas-demo badge" title="Демонстрационные данные">Демо</span>}
-          <button type="button" className="atlas-guide action" aria-label="Кодекс Кроны — гайд и легенды" title="Кодекс Кроны · гайд по интерфейсу и легендам" onClick={() => openGuide(0)}>
+          <button type="button" className="atlas-guide action" aria-label="Кодекс Crona — гайд и легенды" title="Кодекс Crona · гайд по интерфейсу и легендам" onClick={() => openGuide(0)}>
             <BookOpen size={16} aria-hidden="true" /><span>Гайд</span>
           </button>
           <button type="button" className="atlas-assistant action action-violet" aria-label="Источник Мимира — ИИ-помощник" title="Источник Мимира · ИИ-помощник" onClick={() => openAssistant()}>

@@ -39,7 +39,7 @@ export function NotificationSettings() {
         setFeedback({
           ok: false,
           text: isNative
-            ? 'Отклонено. Включите уведомления для Кроны в настройках Android.'
+            ? 'Отклонено. Включите уведомления для Crona в настройках Android.'
             : 'Уведомления заблокированы в настройках браузера.',
         });
       }

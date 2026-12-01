@@ -86,13 +86,13 @@ jobs:
           cd android
           ./gradlew assembleDebug --no-daemon
           cd ..
-          cp android/app/build/outputs/apk/debug/app-debug.apk krona-android-test.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk crona-android-test.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: krona-android-test-apk
-          path: krona-android-test.apk
+          name: crona-android-test-apk
+          path: crona-android-test.apk
           retention-days: 30
 
       - name: Publish APK to GitHub Releases
@@ -101,17 +101,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: Крона Android — Тестовая сборка
+          name: Crona Android — Тестовая сборка
           body: |
-            Тестовая сборка Android-приложения **Крона** (Capacitor + локальные уведомления).
+            Тестовая сборка Android-приложения **Crona** (Capacitor + локальные уведомления).
 
             ### Что работает в приложении
-            - Все экраны Кроны: Сегодня, Привычки (Гьяллархорн и Оковы), Иггдрасиль, Кузница Нидавеллира, План дня и Итоги.
+            - Все экраны Crona: Сегодня, Привычки (Гьяллархорн и Оковы), Иггдрасиль, Кузница Нидавеллира, План дня и Итоги.
             - Нативные уведомления Android: таймеры фокуса/NSDR/привычек, напоминания по задачам Плана дня и утренняя мотивация по выбранному времени и стилю.
+            - Вход через сайт (`https://bivrest-tracker.vercel.app`) и настройка видимых вкладок нижней панели.
 
             ### Установка
-            1. Скачайте файл `krona-android-test.apk` ниже и откройте его на телефоне.
+            1. Скачайте файл `crona-android-test.apk` ниже и откройте его на телефоне.
             2. Разрешите установку из браузера/файлового менеджера, если Android попросит подтверждение.
             3. После запуска откройте **Настройки → Уведомления**, выдайте разрешение и проверьте кнопкой **«Тестовое уведомление»**.
-          files: krona-android-test.apk
+          files: crona-android-test.apk
           make_latest: true

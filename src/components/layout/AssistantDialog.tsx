@@ -137,7 +137,7 @@ async function requestAssistant<T>(options?: RequestInit, path = assistantPath):
   const nativeByokToken = readNativeByokToken();
   if (nativeByokToken) headers.set('X-Crown-Byok', nativeByokToken);
   const response = await fetch(path, { ...options, headers }).catch(() => {
-    throw new AssistantRequestError('Не удалось связаться с сервером «Кроны».');
+    throw new AssistantRequestError('Не удалось связаться с сервером Crona.');
   });
   if (Capacitor.isNativePlatform()) {
     const nextByok = response.headers.get('X-Crown-Byok');
@@ -147,7 +147,7 @@ async function requestAssistant<T>(options?: RequestInit, path = assistantPath):
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) {
     throw new AssistantRequestError(
-      result?.error || 'Помощник недоступен. Откройте «Крону» через локальный сервер.',
+      result?.error || 'Помощник недоступен. Откройте Crona через локальный сервер.',
       response.status,
       typeof result?.code === 'string' ? result.code : undefined,
     );
@@ -650,7 +650,7 @@ function AssistantChat({ skill, initialPrompt, draftKey, onClose }: { skill?: As
   return (
     <Dialog
       title="Источник Мимира"
-      eyebrow="Крона · Советник атласа"
+      eyebrow="Crona · Советник атласа"
       description={skill ? 'Разбор навыка «' + skill.title + '»' : 'Задайте вопрос по атласу или попросите помочь с планом развития.'}
       emblem={<span className="mimir-emblem" aria-hidden="true"><MimirMark /></span>}
       drawer
@@ -663,7 +663,7 @@ function AssistantChat({ skill, initialPrompt, draftKey, onClose }: { skill?: As
           {authRequired && (
             <section className="mimir-panel mimir-connection" aria-labelledby="mimir-auth-heading">
               <h3 id="mimir-auth-heading">Войдите в аккаунт для доступа к ИИ</h3>
-              <p>Откройте настройки синхронизации, чтобы войти в «Крону».</p>
+              <p>Откройте настройки синхронизации, чтобы войти в Crona.</p>
               <div className="mimir-button-row">
                 <button type="button" className="mimir-button" data-tone="gold" onClick={() => {
                   onClose();

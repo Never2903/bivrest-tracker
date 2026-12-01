@@ -1,13 +1,13 @@
 {
   "id": "/",
-  "name": "Крона",
-  "short_name": "Крона",
+  "name": "Crona",
+  "short_name": "Crona",
   "description": "Личный атлас привычек, навыков и планов.",
   "lang": "ru",
   "start_url": "/",
   "display": "standalone",
-  "theme_color": "#050c15",
-  "background_color": "#050c15",
+  "theme_color": "#000f1c",
+  "background_color": "#000f1c",
   "categories": ["productivity", "lifestyle"],
   "icons": [
     {
@@ -21,12 +21,6 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
-    },
-    {
-      "src": "/crown/star.webp",
-      "sizes": "any",
-      "type": "image/webp",
-      "purpose": "any"
     }
   ]
 }

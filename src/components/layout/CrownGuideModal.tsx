@@ -58,7 +58,7 @@ const TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'welcome',
     sectionLabel: 'Знакомство',
-    title: 'Добро пожаловать в «Крону»',
+    title: 'Добро пожаловать в Crona',
     screen: 'dashboard',
     selector: '.today-hero',
   },
@@ -538,7 +538,7 @@ export function CrownGuideModal() {
               {step === 0 && (
                 <div className="codex-stack">
                   <p className="codex-lead">
-                    <strong>«Крона»</strong> объединяет карту навыков, привычки и план дня в спокойном ритме без гонки за идеальными цифрами. Сейчас проведём вас по всем живым экранам.
+                    <strong>Crona</strong> объединяет карту навыков, привычки и план дня в спокойном ритме без гонки за идеальными цифрами. Сейчас проведём вас по всем живым экранам.
                   </p>
 
                   <label className="field">

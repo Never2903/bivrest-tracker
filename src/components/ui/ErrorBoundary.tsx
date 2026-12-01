@@ -56,7 +56,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('Крона перехватила ошибку рендера:', error, info.componentStack);
+    console.error('Crona перехватила ошибку рендера:', error, info.componentStack);
   }
 
   render() {
@@ -90,7 +90,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             Аварийное восстановление
           </p>
           <h1 style={{ margin: 0, fontSize: '24px', lineHeight: 1.2 }}>
-            Крона временно сбилась с курса
+            Crona временно сбилась с курса
           </h1>
           <p style={{ margin: 0, fontSize: '14px', lineHeight: 1.55, color: 'var(--muted, #bcc9da)' }}>
             Произошла неожиданная ошибка интерфейса, но ваши локальные записи в браузере не затронуты.

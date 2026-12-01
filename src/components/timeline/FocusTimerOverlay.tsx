@@ -324,7 +324,7 @@ function FocusTimer({
     try {
       if ('Notification' in window && Notification.permission === 'granted') {
         new Notification(
-          phase === 'break' ? 'Крона · Перерыв завершён' : 'Крона · Время вышло',
+          phase === 'break' ? 'Crona · Перерыв завершён' : 'Crona · Время вышло',
           { body: phase === 'break' ? activity.title : (task?.title ?? 'Фокус-сессия') },
         );
       }

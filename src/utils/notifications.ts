@@ -178,7 +178,7 @@ export function initNativePlatform(onNavigate: (screen: ScreenId) => void) {
   nativeInitialized = true;
 
   void StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
-  void StatusBar.setBackgroundColor({ color: '#050c15' }).catch(() => {});
+  void StatusBar.setBackgroundColor({ color: '#000f1c' }).catch(() => {});
   void ensureChannels();
   void refreshNotificationPermission();
 
@@ -273,7 +273,7 @@ export async function scheduleFocusTimerNotification(
   await cancelFocusTimerNotification();
   if (permission !== 'granted' || !prefs.enabled || !prefs.timersEnabled) return;
 
-  const title = phase === 'break' ? 'Крона · Перерыв завершён' : 'Крона · Время фокуса вышло';
+  const title = phase === 'break' ? 'Crona · Перерыв завершён' : 'Crona · Время фокуса вышло';
   const item = buildTimerNotificationItem(TIMER_FOCUS_NOTIFICATION_ID, endsAtMs, title, label, Date.now());
   if (!item) return;
 
@@ -299,7 +299,7 @@ export async function scheduleHabitTimerNotification(endsAtMs: number, habitTitl
   const item = buildTimerNotificationItem(
     TIMER_HABIT_NOTIFICATION_ID,
     endsAtMs,
-    'Крона · Привычка завершена',
+    'Crona · Привычка завершена',
     habitTitle,
     Date.now(),
   );
@@ -336,7 +336,7 @@ export async function sendTestNotification(): Promise<{ ok: boolean; message: st
         notifications: [
           {
             id: TEST_NOTIFICATION_ID,
-            title: 'Крона · Проверка связи',
+            title: 'Crona · Проверка связи',
             body: 'Уведомления настроены! Таймеры, План дня и утренний настрой работают.',
             channelId: NOTIFICATION_CHANNELS.timers,
             smallIcon: 'ic_stat_crown',
@@ -355,7 +355,7 @@ export async function sendTestNotification(): Promise<{ ok: boolean; message: st
   }
 
   try {
-    new Notification('Крона · Проверка связи', {
+    new Notification('Crona · Проверка связи', {
       body: 'Уведомления в браузере работают.',
     });
     return { ok: true, message: 'Тестовое уведомление отправлено.' };

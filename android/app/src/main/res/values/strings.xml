@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Крона</string>
-    <string name="title_activity_main">Крона</string>
+    <string name="app_name">Crona</string>
+    <string name="title_activity_main">Crona</string>
     <string name="package_name">app.krona.atlas</string>
     <string name="custom_url_scheme">app.krona.atlas</string>
 </resources>

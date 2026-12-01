@@ -231,7 +231,7 @@ export const App: React.FC = () => {
           {updateAvailable && !dismissed && (
             <aside className="atlas-content pb-0">
               <div className="inset flex flex-wrap items-center justify-between gap-2 p-3" role="status">
-                <p className="text-sm">Доступна новая версия Кроны.</p>
+                <p className="text-sm">Доступна новая версия Crona.</p>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className="action action-small action-quiet" onClick={dismissPwaUpdate}>Позже</button>
                   <button type="button" className="action action-small action-primary" onClick={applyPwaUpdate}>Обновить</button>

@@ -126,7 +126,7 @@ function Settings({ onClose }: { onClose: () => void }) {
             </details>
             <div className="inset flex flex-wrap items-center justify-between gap-3 p-3">
               <div className="min-w-0 flex-1">
-                <p className="row-title">Кодекс Кроны</p>
+                <p className="row-title">Кодекс Crona</p>
                 <p className="secondary text-xs">Гайд по интерфейсу, Древу Иггдрасиль и легендам Оков Фенрира.</p>
               </div>
               <button

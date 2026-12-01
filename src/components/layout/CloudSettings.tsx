@@ -51,7 +51,7 @@ export function CloudSettings() {
     try {
       const res = await beginNativeWebSignIn();
       if (!res.ok) setFailure(res.error);
-      else setNotice('Подтвердите вход в открывшемся браузере и нажмите «Открыть приложение Крона».');
+      else setNotice('Подтвердите вход в открывшемся браузере и нажмите «Открыть приложение Crona».');
     } finally {
       setBusy(false);
     }

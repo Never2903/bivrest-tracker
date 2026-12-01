@@ -111,7 +111,7 @@ export function WebAuthHandoffModal({ authState, onClose }: WebAuthHandoffModalP
 
   return (
     <Dialog
-      title="Вход в приложение Крона"
+      title="Вход в приложение Crona"
       description="Передача входа с сайта в Android-приложение."
       onClose={onClose}
     >
@@ -140,7 +140,7 @@ export function WebAuthHandoffModal({ authState, onClose }: WebAuthHandoffModalP
                     href={handoffUrl}
                     onClick={() => setHandoffAttempted(true)}
                   >
-                    <ExternalLink size={15} aria-hidden="true" /> Открыть приложение Крона
+                    <ExternalLink size={15} aria-hidden="true" /> Открыть приложение Crona
                   </a>
                   <button
                     type="button"
@@ -153,7 +153,7 @@ export function WebAuthHandoffModal({ authState, onClose }: WebAuthHandoffModalP
                 </div>
                 {handoffAttempted ? (
                   <p className="secondary text-xs" role="status">
-                    Если приложение не открылось автоматически, нажмите кнопку «Открыть приложение Крона» ещё раз.
+                    Если приложение не открылось автоматически, нажмите кнопку «Открыть приложение Crona» ещё раз.
                   </p>
                 ) : (
                   <p className="secondary text-xs">
@@ -190,7 +190,7 @@ export function WebAuthHandoffModal({ authState, onClose }: WebAuthHandoffModalP
 
             <form className="grid gap-3" onSubmit={(event) => { void submitAuth(event); }}>
               <p className="secondary text-xs">
-                Войдите в свой аккаунт на сайте — сразу после этого появится кнопка возврата в приложение Крона.
+                Войдите в свой аккаунт на сайте — сразу после этого появится кнопка возврата в приложение Crona.
               </p>
               <label className="field">
                 Почта
