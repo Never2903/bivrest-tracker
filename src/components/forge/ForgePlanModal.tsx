@@ -97,7 +97,7 @@ export function ForgePlanModal({ plan, initialMode = 'template', onClose, onSave
       onClose={() => finish(onClose)}
     >
       {!plan && (
-        <div className="segmented mb-4" role="group" aria-label="Способ создания плана">
+        <div className="segmented mb-4 shrink-0" role="group" aria-label="Способ создания плана">
           <button type="button" aria-pressed={mode === 'template'} onClick={() => { setMode('template'); setError(''); }}>
             <span className="flex items-center gap-1.5"><Sparkles size={13} aria-hidden="true" /> Из шаблона</span>
           </button>
@@ -108,27 +108,29 @@ export function ForgePlanModal({ plan, initialMode = 'template', onClose, onSave
       )}
 
       {!plan && mode === 'template' ? (
-        <div className="grid gap-3">
-          {FORGE_PLAN_TEMPLATES.map((tpl) => (
-            <article key={tpl.id} className="inset grid gap-2 p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="eyebrow">{tpl.badge}</span>
-                <span className="badge tabular">{tpl.durationLabel}</span>
-              </div>
-              <h3 className="row-title">{tpl.title}</h3>
-              <p className="secondary text-xs leading-relaxed">{tpl.description}</p>
-              <div className="pt-1">
-                <button
-                  type="button"
-                  className="action action-primary action-small"
-                  onClick={() => pickTemplate(tpl.id, tpl.title)}
-                >
-                  <Plus size={14} aria-hidden="true" /> Выбрать шаблон
-                </button>
-              </div>
-            </article>
-          ))}
-          {error && <p className="form-error" role="alert">{error}</p>}
+        <div className="gungnir-form">
+          <div className="gungnir-fields">
+            {FORGE_PLAN_TEMPLATES.map((tpl) => (
+              <article key={tpl.id} className="inset grid gap-2 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="eyebrow">{tpl.badge}</span>
+                  <span className="badge tabular">{tpl.durationLabel}</span>
+                </div>
+                <h3 className="row-title">{tpl.title}</h3>
+                <p className="secondary text-xs leading-relaxed">{tpl.description}</p>
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    className="action action-primary action-small"
+                    onClick={() => pickTemplate(tpl.id, tpl.title)}
+                  >
+                    <Plus size={14} aria-hidden="true" /> Выбрать шаблон
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+          {error && <p className="form-error mt-2" role="alert">{error}</p>}
           <footer className="gungnir-footer">
             <button type="button" className="action action-quiet" onClick={() => finish(onClose)}>Закрыть</button>
           </footer>
