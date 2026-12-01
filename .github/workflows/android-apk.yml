@@ -39,8 +39,22 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Ensure Android SDK 34
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          mkdir -p "$SDK_ROOT/licenses"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -d "$SDK_ROOT/platforms/android-34" ] || [ ! -d "$SDK_ROOT/build-tools/34.0.0" ]; then
+            TOOL_JAVA="${JAVA_HOME_21_X64:-$JAVA_HOME}"
+            yes | JAVA_HOME="$TOOL_JAVA" "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+            JAVA_HOME="$TOOL_JAVA" "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-34" "build-tools;34.0.0"
+          else
+            yes | JAVA_HOME="${JAVA_HOME_21_X64:-$JAVA_HOME}" "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          fi
+          ls -la "$SDK_ROOT/platforms" "$SDK_ROOT/build-tools"
 
       - name: Install npm dependencies
         run: npm ci
